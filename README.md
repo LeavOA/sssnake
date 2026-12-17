@@ -31,3 +31,9 @@ Run `node tests/game.mjs` with Node.js 20 or later. To build a debug APK, instal
 3. [GitHub Actions](https://github.com/LeavOA/sssnake/actions/workflows/android.yml) runs the game tests, checks the tag, signs and verifies the APK, then publishes it with `Sssnake.apk.sha256`. To check a download, run `sha256sum -c Sssnake.apk.sha256` alongside the APK.
 
 Signing uses the Actions secrets `SSSNAKE_KEYSTORE_BASE64` (base64-encoded PKCS#12 keystore) and `SSSNAKE_STORE_PASSWORD`. Keep a secure backup of both outside the repository. Android updates require the same signing key.
+
+## License
+
+Sssnake’s original code and artwork are licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). The game is distributed without warranty. If you redistribute the APK, make the corresponding source available to recipients under GPLv3.
+
+The bundled [Fredoka](web/art/Fredoka-LICENSE.txt) and [Rubik](web/art/Rubik-LICENSE.txt) fonts retain their SIL Open Font License 1.1 terms. The [Microsoft emoji](web/art/emoji-LICENSE.txt) retain their MIT license.

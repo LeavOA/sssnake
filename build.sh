@@ -12,7 +12,9 @@ mkdir -p "$out/classes" "$out/dex"
 "$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml -A web -o "$out/game.apk" "$out/res.zip"
 java com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -bootclasspath "$tools/core-lambda-stubs.jar:$platform" -d "$out/classes" android/MainActivity.java
 "$tools/d8" --lib "$platform" --min-api 23 --output "$out/dex" "$out"/classes/games/sssnake/adventure/*.class
-(cd "$out/dex" && zip -q -0 ../game.apk classes.dex)
+mkdir "$out/dex/assets"
+cp LICENSE "$out/dex/assets/LICENSE"
+(cd "$out/dex" && zip -q -0 ../game.apk classes.dex && zip -q ../game.apk assets/LICENSE)
 "$tools/zipalign" -f 4 "$out/game.apk" "$out/aligned.apk"
 case ${1:-} in
   --release)
