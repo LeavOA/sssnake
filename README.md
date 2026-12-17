@@ -2,7 +2,11 @@
 
 An offline math adventure for Android tablets and phones. Steer a growing snake through ten connected zones, compare numbers to pick your next bite, and beat a boss every 100 levels. Play in English or Hebrew, with separate profiles and progress saved on the device.
 
-**[Download the latest Android release](https://github.com/LeavOA/sssnake/releases/latest)** · Android 6.0 or newer · Sign in with a GitHub account that has access to this private repository.
+**[Download Sssnake.apk](https://github.com/LeavOA/sssnake/releases/latest/download/Sssnake.apk)** · Android 6.0 or newer · [All releases](https://github.com/LeavOA/sssnake/releases)
+ 
+Scan with your phone or tablet to download the latest APK. No GitHub account needed.
+ 
+<a href="https://github.com/LeavOA/sssnake/releases/latest/download/Sssnake.apk"><img src="screenshots/download.png" width="245" alt="QR code to download the latest Sssnake APK"></a>
 
 | Choose a player | Chase a Bolt bunny |
 | --- | --- |
@@ -10,7 +14,7 @@ An offline math adventure for Android tablets and phones. Steer a growing snake 
 
 ## Play
 
-Download **Sssnake.apk** from the release assets and open it on your device. If Android asks, allow your browser or file manager to install the app. To update, open the new APK and keep your saved progress.
+Open **Sssnake.apk** on your device. If Android asks, allow your browser or file manager to install the app. To update, scan the same code and open the new APK.
 
 - Touch anywhere and drag to steer. Eat numbers equal to or smaller than yours. Bigger snakes may chase you, but they tire out.
 - Ride a speed pad to catch a golden bunny. Collect treasure on spike pads while the spikes are down. Hold **Jump** to glide.
