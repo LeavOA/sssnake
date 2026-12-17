@@ -58,7 +58,7 @@ jobs:
         run: |
           source="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/archive/refs/tags/$GITHUB_REF_NAME.zip"
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Sssnake $GITHUB_REF_NAME" \
-            --notes "Download Sssnake.apk for Android 6.0 or newer. Release builds cannot update a debug-signed installation.
+            --notes "Download **Sssnake.apk** and open it on your Android phone or tablet (Android 6.0 or newer).
 
           [Corresponding source code (ZIP)]($source) · GPL-3.0-only. See the README for third-party licenses." \
             Sssnake.apk Sssnake.apk.sha256 LICENSE

@@ -10,7 +10,7 @@ An offline math adventure for Android tablets and phones. Steer a growing snake 
 
 ## Play
 
-Download **Sssnake.apk** from the release assets and open it on the device. Android may ask for permission to install apps from your browser or file manager. Install subsequent releases over the existing release to keep progress. An older debug build uses a different signing key: uninstalling it erases its local profiles.
+Download **Sssnake.apk** from the release assets and open it on your device. If Android asks, allow your browser or file manager to install the app. To update, open the new APK and keep your saved progress.
 
 - Touch anywhere and drag to steer. Eat numbers equal to or smaller than yours. Bigger snakes may chase you, but they tire out.
 - Ride a speed pad to catch a golden bunny. Collect treasure on spike pads while the spikes are down. Hold **Jump** to glide.
@@ -22,7 +22,7 @@ Download **Sssnake.apk** from the release assets and open it on the device. Andr
 
 Serve `web/` with a static server, for example `python3 -m http.server 8080 --directory web`, then open <http://localhost:8080/>. Use touch or a mouse, or steer with the arrow keys, sprint with left Shift and jump with Space.
 
-Run `node tests/game.mjs` with Node.js 20 or later. To build a debug APK, install JDK 17+, `zip`, Android SDK platform 35 and build-tools 35.0.0. Set `ANDROID_HOME` to the SDK directory and run `./build.sh`.
+Run `node tests/game.mjs` with Node.js 20 or later. To build locally, install JDK 17+, `zip`, Android SDK platform 35 and build-tools 35.0.0. Set `ANDROID_HOME` to the SDK directory and run `./build.sh`.
 
 ## Publish an update
 
