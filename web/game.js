@@ -2,6 +2,7 @@
 const depth=1/Math.sqrt(3), tau=Math.PI*2, chargeRadius=1.45;
 const screenAngle=(x,y)=>Math.atan2(y/depth,x)-Math.PI/4;
 const cellSize=20, streamRadius=4;
+const escapeTurns=[0,Math.PI/2,-Math.PI/2],pursuitTime=3.5,restTime=3;
 const rims=[3,7,12,17,23,29,36,43,51,59].map(n=>n*cellSize);
 function restoreLayout(profiles,oldSize=4) {
   if(oldSize===cellSize) return;
@@ -101,6 +102,7 @@ class Adventure {
   get factor() { return Math.sqrt((this.level-1)/999); }
   get radius() { return .53+.48*this.factor; }
   get pace() { return 3.7+this.factor*1.7; }
+  get speed() { return this.pace*(this.dashTime>0?3.6:this.effects.Speed?1.75:this.effects.Slow?.55:1); }
   get limit() { return rims[this.stage]; }
   get target() { return (this.stage+1)*100; }
   get magnetRange() { return this.p.wins>=3?4.3:3.3; }
@@ -151,7 +153,8 @@ class Adventure {
         q.a=Math.abs(q.x)>Math.abs(q.y)?-Math.sign(q.y)*Math.PI/2:q.x>0?Math.PI:0;
         extra.x=q.x+4.4*Math.cos(q.a);extra.y=q.y+4.4*Math.sin(q.a);
         second='Bolt';extra.pad=q;
-      } else if(pick<.07+zone*.024) second='snake';
+      } else if(type==='+5' || pick>=.61 && pick<.69) second='Runner';
+      else if(pick<.07+zone*.024) second='snake';
       else if(pick<.71) {
         const group=foods[Math.floor(noise(i,j,24)*3)];
         second=group[Math.floor(variant*group.length)];
@@ -162,7 +165,7 @@ class Adventure {
   }
   place(q,type,variety) {
     q.homeX=q.x;q.homeY=q.y;q.type=type;
-    const kind=type==='Bolt'?2:foods.findIndex(group=>group.includes(type));
+    const kind=type==='Bolt'||type==='Runner'?2:foods.findIndex(group=>group.includes(type));
     if(kind>=0) {
       q.kind=kind;q.art=type;q.a=variety*tau;
       q.list=this.food;this.stock(q);
@@ -181,6 +184,8 @@ class Adventure {
       q.cool=0;q.scouted=false;
     } else if(q.art==='Bolt') {
       q.n=Math.max(1,zone*100);q.a=q.pad.a;q.running=false;
+    } else if(q.art==='Runner') {
+      q.n=Math.max(1,base-1);q.effort=q.tired=0;
     } else {
       const offset=kind===0?-5:roll<.45?-Math.floor(roll*18):Math.ceil((roll-.45)*35);
       q.n=clamp(base+offset,Math.max(1,zone*100),(zone+1)*100);
@@ -249,7 +254,7 @@ class Adventure {
     const q=this.food[i], p=this.p;
     this.burst(q,'#fff499'); this.food.splice(i,1); p.snacks++;
     this.consume(q);
-    const value=q.art==='Bolt'?12:q.zone<this.stage?1:[1,3,6,9][q.kind], m=p.multi;
+    const value=q.art==='Bolt'?12:q.art==='Runner'?10:q.zone<this.stage?1:[1,3,6,9][q.kind], m=p.multi;
     p.multi=1;
     this.grow(value*m,m>1?value+' × '+m+' = +'+value*m:null);
   }
@@ -354,6 +359,29 @@ class Adventure {
       q.x=x;q.y=y;
     }
   }
+  runBird(q,d,dt,speed) {
+    if(q.tired>0) {q.tired-=dt;return;}
+    if(d<5.5) {
+      q.a=Math.atan2(q.y-this.y,q.x-this.x);
+      // Brief steering corrections cost less stamina than abandoning the chase.
+      if(Math.cos(q.a-this.angle)>.45) q.effort+=dt;
+      else q.effort=Math.max(0,q.effort-dt*.5);
+      if(q.effort>=pursuitTime) {q.tired=restTime;q.effort=0;return;}
+      const step=dt*speed;
+      // Run parallel to a wall when the direct escape route is blocked.
+      for(const turn of escapeTurns) {
+        const a=q.a+turn,x=q.x+step*Math.cos(a),y=q.y+step*Math.sin(a);
+        const edge=Math.max(Math.abs(x),Math.abs(y));
+        if(edge>rims[q.zone]-q.r || q.zone && edge<rims[q.zone-1]+q.r) continue;
+        q.x=x;q.y=y;q.a=a;return;
+      }
+    } else {
+      q.effort=Math.max(0,q.effort-dt*2);
+      if(d<7 || Math.hypot(q.homeX-q.x,q.homeY-q.y)<.1) return;
+      q.a=Math.atan2(q.homeY-q.y,q.homeX-q.x);
+      q.x+=dt*2.6*Math.cos(q.a);q.y+=dt*2.6*Math.sin(q.a);
+    }
+  }
   endHunt() {
     const q=this.hunter;
     if(!q) return;
@@ -432,7 +460,7 @@ class Adventure {
     q.x=clamp(q.x+step*Math.cos(q.a),-limit,limit);
     q.y=clamp(q.y+step*Math.sin(q.a),-limit,limit);
   }
-  field(dt) {
+  field(dt,speed=this.speed) {
     const p=this.p,r=this.radius;
     if(Math.floor(this.time*2)!==this.respawnTick) {
       this.respawnTick=Math.floor(this.time*2);
@@ -478,11 +506,12 @@ class Adventure {
       }
       const safe=q.n<=p.level;
       if(this.hunter===q && (safe || d>8)) this.endHunt();
-      if(d>14 && q.art!=='Bolt' && (q.kind!==3 || safe)) continue;
+      if(d>14 && q.art!=='Bolt' && q.art!=='Runner' && (q.kind!==3 || safe)) continue;
       if(safe && this.effects.Magnet && d<this.magnetRange && d>.2) {
         const pull=dt*(p.wins>=9?12:8)/d;
         q.x+=(this.x-q.x)*pull;q.y+=(this.y-q.y)*pull;
       } else if(q.art==='Bolt') this.runBolt(q,d,dt);
+      else if(q.art==='Runner') this.runBird(q,d,dt,speed);
       else if(q.kind===3 && !safe) this.hunt(q,d,dt);
       else if(q.kind) this.movePrey(q,d,safe,dt);
       if(this.height>=.9) continue;
@@ -551,8 +580,8 @@ class Adventure {
     }
     const diff=this.aim-this.angle, turn=dt*(this.effects.Speed?8:6.3);
     this.angle+=clamp(Math.atan2(Math.sin(diff),Math.cos(diff)),-turn,turn);
-    const speed=dt*this.pace*(this.dashTime>0?3.6:this.effects.Speed?1.75:this.effects.Slow?.55:1);
-    this.x+=Math.cos(this.angle)*speed; this.y+=Math.sin(this.angle)*speed;
+    const speed=this.speed,step=dt*speed;
+    this.x+=Math.cos(this.angle)*step; this.y+=Math.sin(this.angle)*step;
     this.walls();this.stream();
     this.level+=(this.p.level-this.level)*Math.min(1,dt*4);
     if(Math.abs(this.p.level-this.level)<.01) this.level=this.p.level;
@@ -565,6 +594,6 @@ class Adventure {
       prev=q;
     }
     this.gape=0;
-    if(this.boss) this.fight(dt); else if(!this.p.exit) this.field(dt);
+    if(this.boss) this.fight(dt); else if(!this.p.exit) this.field(dt,speed);
   }
 }

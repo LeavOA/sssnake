@@ -120,6 +120,7 @@ function help(close) {
     [img('lady_beetle'),'Mind your tail','Cross your body and the tail breaks off. Scoop up gold to grow some back.'],
     [img('star'),'Spike treasure','Take the gold for +10 while the spikes are down. Red means jump!'],
     [img('rabbit_face'),'Bolt bunnies','Ride the arrows, then steer toward the golden bunny for +12.'],
+    [icon('jump'),'Pace birds','Follow the blue bird until it pants. It matches your speed, then stops for a rest.'],
     ['<img src="art/mascot.svg" alt="">','Snake chase','A red ring means a chase! Turn away, jump or lead the hunter into a tree. Match its number to eat it.'],
     ...[['Shield','Bump into danger without losing growth.'],['Speed','Race ahead, just like on arrow pads.'],['Magnet','Pull in nearby food and dropped gold.']].map(([k,text])=>[`<img src="${pickupImage(k)}" alt="">`,k,text]),
     [img('crown'),'Meet the bosses','Every 100 levels, eat three correct answers. Break through any golden wall!']
@@ -233,6 +234,7 @@ function resume() {
   hud(); scene.draw(game,true);
 }
 function stop() {
+  silenceQuestion();
   cancelAnimationFrame(frame);playing=false;ready=false;steer=null;jumpId=null;$('#joystick').hidden=true;
   if(game) game.held=false;
 }
@@ -244,16 +246,51 @@ function pause() {
   $('#resume').onclick=resume;$('#quit').onclick=showHome;$('#wardrobe').onclick=()=>wardrobe(p,pause);$('#guide').onclick=()=>help(pause);$('#options').onclick=()=>options(pause);
 }
 function setText(el,value) { if(el.textContent!==value) el.textContent=value; }
+let announced=null;
+function silenceQuestion() {
+  if(!announced) return;
+  announced=null;
+  if(window.SssnakeVoice) window.SssnakeVoice.stop();
+  else if(window.speechSynthesis) {
+    speechSynthesis.removeEventListener('voiceschanged',readWebQuestion);
+    speechSynthesis.cancel();
+  }
+}
+function readWebQuestion() {
+  if(!announced) return;
+  const voices=speechSynthesis.getVoices();
+  if(!voices.length) {
+    speechSynthesis.addEventListener('voiceschanged',readWebQuestion);
+    return;
+  }
+  speechSynthesis.removeEventListener('voiceschanged',readWebQuestion);
+  const voice=voices.find(v=>v.lang.toLowerCase().split(/[-_]/)[0].replace(/^iw$/,'he')===language);
+  if(!voice) return;
+  const line=new SpeechSynthesisUtterance(spokenPrompt(announced));
+  line.voice=voice;line.lang=voice.lang;line.rate=.92;
+  speechSynthesis.speak(line);
+}
+function announceQuestion(challenge) {
+  if(!playing || settings.muted || !settings.sound || challenge===announced) return;
+  silenceQuestion();
+  announced=challenge;
+  if(window.SssnakeVoice) window.SssnakeVoice.speak(spokenPrompt(challenge),language);
+  else if(window.speechSynthesis && window.SpeechSynthesisUtterance) readWebQuestion();
+}
 function hud() {
   const g=game,p=g.p;
   setText($('#region'),tr(zones[region(g.x,g.y)]));setText($('.track strong'),p.level+' / '+g.target);
   $('.track i').style.width=(p.level-g.stage*100)+'%';
   const task=$('#mission');task.hidden=!g.boss&&!p.exit;
+  play.classList.toggle('battle',!!g.boss);
   if(p.exit) setText(task,tr('Break any gold wall!'));
   else if(g.boss) {
-    const {prompt,answer}=g.challenge;
-    const question=prompt==='Find'?tr(prompt)+' '+answer:prompt.includes('=')?mathText(prompt):tr(prompt);
-    setText(task,question+'   '+mathText(p.stars+'/3'));
+    const prompt=bossPrompt(g.challenge)+'  '+mathText(p.stars+'/3');
+    if(task.textContent!==prompt || !scene.missionBottom) {
+      task.textContent=prompt;
+      scene.missionBottom=task.getBoundingClientRect().bottom;
+    }
+    announceQuestion(g.challenge);
   }
   if(!$('#toast').hidden && g.time>toastUntil) $('#toast').hidden=true;
   const seconds=n=>Math.ceil(n)+(language==='he'?' ש׳':'s');

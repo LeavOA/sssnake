@@ -52,6 +52,7 @@ class Scene {
   constructor(canvas) {
     this.m=new Solids(canvas);
     this.slowFrames=0;
+    this.mission=document.getElementById('mission');
     this.c=document.getElementById('numbers').getContext('2d');
     this.m.repaint=()=>{if(this.game)this.draw(this.game,true);};
     this.visible=(x,y,margin)=>{
@@ -69,6 +70,7 @@ class Scene {
       low.width=this.w;low.height=this.h;
     }
     this.c.setTransform(ratio,0,0,ratio,0,0);this.c.lineJoin='round';
+    this.missionBottom=this.mission.getBoundingClientRect().bottom;
   }
   adapt(elapsed) {
     if(this.m.software) return;
@@ -138,16 +140,24 @@ class Scene {
         ring(m,q.x,q.y,.08,r*width,'#f43935');
       }
       m.frame(q.x,q.y);m.shadow(.09,-.02,r*1.38,r*1.23,.32);
-      const hop=q.kind===2?.23*Math.max(0,Math.sin(t*6+q.phase)):0;
+      const hop=q.kind===2 && !(q.tired>0)?.23*Math.max(0,Math.sin(t*6+q.phase)):0;
       const yaw=q.kind?q.a:.45;
       if(q.art==='snake') this.rival(q,-1,r,t,6+Math.floor(q.zone/3));
       else {
         m.frame(q.x,q.y,hop,yaw,r);
-        if(q.art==='Bolt') boltBunny(m,t);else preyModel(m,q.art,t+q.phase);
+        if(q.art==='Runner') runnerBird(m,q,t);
+        else if(q.art==='Bolt') boltBunny(m,t);
+        else preyModel(m,q.art,t+q.phase);
       }
       if(q.zone>g.stage) continue;
       const x=this.X(q.x,q.y),size=Math.max(15,s*.36);
-      const y=this.Y(q.x,q.y,r*(q.art==='bunny'||q.art==='Bolt'?2.98:2.55)+hop)-size*.69;
+      const y=this.Y(q.x,q.y,r*(q.art==='bunny'||q.art==='Bolt'||q.art==='Runner'?2.98:2.55)+hop)-size*.69;
+      if(q.art==='Runner' && (q.effort>0 || q.tired>0)) {
+        const width=Math.max(32,r*s*1.8),top=y-size-9;
+        c.fillStyle=ink;c.fillRect(x-width/2-2,top-2,width+4,9);
+        c.fillStyle=q.tired>0?'#95faff':q.effort>2?'#ff973d':'#ffea5e';
+        c.fillRect(x-width/2,top,width*(q.tired>0?1-q.tired/restTime:1-q.effort/pursuitTime),5);
+      }
       if(safe) label(c,String(q.n),x,y,size,cream,'#135840',Math.max(4,size*.27));
       else {
         pill(c,String(q.n),x,y,size,q.wind>0?'#ff422c':'#c4314d',cream,'#fff3cf');
@@ -195,7 +205,7 @@ class Scene {
     label(c,tr(skins[g.stage+1][0])+' '+g.target,this.X(b.x,b.y),this.Y(b.x,b.y,3.25+g.factor),Math.max(15,s*.42),'#ffe862');
     for(const q of g.answers) {
       const x=this.X(q.x,q.y),y=this.Y(q.x,q.y,1.15);
-      this.pointer(x,y,String(q.n));
+      this.pointer(x,y,String(q.n),'#ffdc43',this.missionBottom+15);
       m.frame(q.x,q.y);m.shadow(0,0,1.18,1.18);
       m.cyl(0,0,.14,1,1,.17,'#fff2ab');m.ell(0,0,.93,.97,.97,.96,q.wrong?'#a85c75':'#227fd3');
       label(c,String(q.n),x,y,Math.max(19,s*.7));
@@ -228,11 +238,11 @@ class Scene {
     const size=Math.max(20,this.s*.48);
     pill(this.c,String(g.p.level),this.w/2,this.Y(g.x,g.y,lift+head*2.79)-size*.85,size,'#ffde38',ink,ink);
   }
-  pointer(x,y,text,color='#ffdc43') {
+  pointer(x,y,text,color='#ffdc43',top=110) {
     const w=this.w,h=this.h;
-    if(x>25 && x<w-25 && y>110 && y<h-80) return;
+    if(x>25 && x<w-25 && y>top && y<h-80) return;
     const a=Math.atan2(y-h/2,x-w/2),r=21,c=this.c;
-    x=clamp(x,36,w-36);y=clamp(y,110,h-91);
+    x=clamp(x,36,w-36);y=clamp(y,top+20,h-91);
     c.save();c.translate(x,y);c.rotate(a);c.beginPath();c.moveTo(6,-12);c.lineTo(34,0);c.lineTo(6,12);c.fillStyle=ink;c.fill();c.restore();
     oval(c,x,y,r,r,color,ink,3);label(c,text,x,y,15,ink,null);
   }

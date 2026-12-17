@@ -3,11 +3,16 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const code=['words','game'].map(name=>readFileSync(new URL(`../web/${name}.js`,import.meta.url),'utf8')).join('\n');
-const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout}=runInNewContext(`
+const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss}=runInNewContext(`
   let seed=123;
   Math.random=()=> (seed=seed*16807%2147483647)/2147483647;
   ${code}
-  ;({Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout})
+  function askBoss(lang,stage,round=0) {
+    language=lang;
+    const q=question(stage,round);
+    return {display:bossPrompt(q),speech:spokenPrompt(q)};
+  }
+  ;({Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss})
 `);
 const events=[];
 const track=(...e)=>events.push(e);
@@ -140,6 +145,39 @@ for(const m of [2,3]) {
     advance(g,85);
     assert.equal(g.p.level,boost?13:1,'catch needs a good burst of speed');
   }
+}
+{
+  for(const boost of ['normal','sprint','arrows','mud']) {
+    const g=arena(25);
+    g.place({i:0,j:0,x:g.x+4,y:g.y,zone:0},'Runner',0);
+    const bird=g.food[0];
+    if(boost==='sprint') g.dash();
+    if(boost==='arrows') g.effects.Speed=3.2;
+    if(boost==='mud') g.effects.Slow=.7;
+    for(let i=0;i<204;i++) {
+      advance(g,1);
+      assert.ok(Math.abs(bird.x-g.x-4)<1e-8,boost+' keeps exactly the same lead');
+    }
+    advance(g,9);assert.ok(bird.tired>0);
+    const restX=bird.x;
+    advance(g,12);assert.equal(bird.x,restX,'winded prey stops');
+    advance(g,55);assert.equal(g.p.level,35,'sustained chase earns a catch');
+  }
+  const g=arena(15);
+  g.place({i:0,j:0,x:g.x+4,y:g.y,zone:0},'Runner',0);
+  advance(g,100);const bird=g.food[0];
+  g.angle=g.aim=Math.PI;g.tailGrace=3;advance(g,100);
+  assert.equal(bird.effort,0);assert.ok(!bird.tired,'abandoned chases do not exhaust the bird');
+}
+{
+  assert.equal(askBoss('en',0).speech,'Eat the smaller number');
+  assert.equal(askBoss('he',1).speech,'אכלו את המספר הגדול');
+  assert.equal(askBoss('he',2).speech,'מצאו את 15');
+  assert.equal(askBoss('he',3).speech,'כמה זה 20 ועוד 5?');
+  assert.equal(askBoss('en',4).speech,'What is 25 times 2?');
+  assert.equal(askBoss('he',7).speech,'כמה זה 40 כפול 3?');
+  assert.equal(askBoss('he',7).display,'\u206640 × 3 = ?\u2069');
+  assert.equal(askBoss('en',9,2).speech,'What is 60 times 3?');
 }
 {
   function encounter() {

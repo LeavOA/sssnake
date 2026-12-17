@@ -9,6 +9,7 @@ const hebrew={
   'Eat and grow':'אוכלים וגדלים','Eat numbers up to yours. Bigger animals can charge!':'אוכלים מספרים עד המספר שלכם. חיות גדולות יותר עלולות להסתער!',
   'Math magic':'קסמי חשבון','+5 grows you now. ×2 and ×3 multiply your next bite.':'\u2066+5\u2069 מגדיל אתכם מיד. \u2066×2\u2069 ו־\u2066×3\u2069 מכפילים את הביס הבא.',
   'Jump or sprint':'קפיצה או זינוק','Hold Jump to glide. Sprint to catch fleeing animals.':'מחזיקים את כפתור הקפיצה כדי לדאות. מזנקים כדי לתפוס חיות שבורחות.',
+  'Pace birds':'ציפורי מרוץ','Follow the blue bird until it pants. It matches your speed, then stops for a rest.':'רודפים אחרי הציפור הכחולה עד שהיא מתנשפת. היא רצה במהירות שלכם ואז עוצרת לנוח.',
   'Mind your tail':'זהירות מהזנב','Cross your body and the tail breaks off. Scoop up gold to grow some back.':'אם חוצים את הגוף, הזנב נחתך. אוספים מטבעות כדי להחזיר חלק ממנו.',
   'Bump into danger without losing growth.':'אפשר להתנגש בסכנות בלי להתכווץ.',
   'Race ahead, just like on arrow pads.':'מגבירים מהירות כמו על משטחי החצים.',
@@ -51,3 +52,15 @@ function tr(key,name,number) {
   return text;
 }
 const mathText=value=>'\u2066'+value+'\u2069';
+
+function bossPrompt({prompt,answer}) {
+  if(prompt==='Find') return tr(prompt)+' '+answer;
+  return prompt.includes('=')?mathText(prompt):tr(prompt);
+}
+function spokenPrompt(challenge) {
+  const sum=/^(\d+) ([+×]) (\d+) = \?$/.exec(challenge.prompt);
+  if(!sum) return bossPrompt(challenge);
+  const [,left,op,right]=sum;
+  if(language==='he') return `כמה זה ${left} ${op==='+'?'ועוד':'כפול'} ${right}?`;
+  return `What is ${left} ${op==='+'?'plus':'times'} ${right}?`;
+}

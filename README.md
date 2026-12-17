@@ -14,6 +14,8 @@ Download **Sssnake.apk** from the release assets and open it on the device. Andr
 
 - Touch anywhere and drag to steer. Eat numbers equal to or smaller than yours. Bigger snakes may chase you, but they tire out.
 - Ride a speed pad to catch a golden bunny. Collect treasure on spike pads while the spikes are down. Hold **Jump** to glide.
+- Keep chasing blue Pace birds. They match your speed, even during a sprint, until they tire out and stop to catch their breath.
+- Boss questions appear in large type. With sound effects on, Android reads them aloud if an offline voice is installed for the selected language. If necessary, download English or Hebrew voice data in Android’s text-to-speech settings. Browser speech depends on available voices.
 - Defeat a boss to unlock its skin. Choose **New game** on your profile to start at level 1 with an unlocked skin. Your records and collection carry over.
 
 ## Run locally

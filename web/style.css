@@ -126,6 +126,13 @@ input{user-select:text;-webkit-user-select:text;display:block;background:white;b
 #actions button{width:clamp(66px,13vmin,102px);height:clamp(66px,13vmin,102px);border-radius:50%;background:linear-gradient(#ffe349,#ffac20);border:3px solid var(--ink);box-shadow:inset 0 -5px #c6741e66, inset 0 4px #fffc,0 4px var(--ink);flex-direction:column;font-size:clamp(15px,2.4vmin,21px);touch-action:none;padding-bottom:5px}
 #actions button svg{width:2em;height:2em}#actions #jump{background:linear-gradient(#c0f9ff,#63cbef)}#actions .cool{opacity:.61;filter:saturate(.4)}
 #joystick{position:absolute;pointer-events:none;width:94px;height:94px;border:3px solid #fff9;background:#17445745;border-radius:50%;margin:-47px}#joystick i{position:absolute;left:25px;top:25px;border-radius:50%;width:38px;height:38px;background:#fff9}
+#play.battle #mission{font-size:clamp(22px,min(6.6vw,4.65vmin),44px);max-width:96%;white-space:normal;text-align:center;line-height:1.15;background:#103e50;border:3px solid #ffe168;box-shadow:0 4px #123a49}
+#play.battle #toast{top:auto;bottom:25%}
+@media(max-height:560px) and (orientation:landscape){
+  #play.battle #progress{display:none}
+  #play.battle .hud{justify-content:flex-end}
+  #play.battle #mission{left:62px;right:62px;margin:auto;width:fit-content;top:8px;max-width:calc(100% - 124px);padding:6px 10px;font-size:clamp(21px,6vmin,30px)}
+}
 #storage{position:fixed;bottom:4px;left:8px;right:8px;font-size:14px;z-index:8;color:white;background:#813a3c;padding:7px;border-radius:12px;text-align:center}
 .calm *{animation:none!important;transition:none!important}
 #wear,.perk{background:#ffe782;border-radius:16px;padding:9px;color:var(--deep)}
