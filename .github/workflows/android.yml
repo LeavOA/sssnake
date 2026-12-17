@@ -1,0 +1,61 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: node tests/game.mjs
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check release version
+        run: |
+          version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
+          [[ -n "$version" && "$GITHUB_REF_NAME" == "v$version" ]] || {
+            echo "Expected tag v$version from AndroidManifest.xml" >&2
+            exit 1
+          }
+      - name: Install Android SDK components
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"'
+      - name: Build and verify signed APK
+        env:
+          SSSNAKE_KEYSTORE_BASE64: ${{ secrets.SSSNAKE_KEYSTORE_BASE64 }}
+          SSSNAKE_STORE_PASSWORD: ${{ secrets.SSSNAKE_STORE_PASSWORD }}
+        run: |
+          umask 077
+          export SSSNAKE_KEYSTORE="$RUNNER_TEMP/release.p12"
+          trap 'rm -f "$SSSNAKE_KEYSTORE"' EXIT
+          printf '%s' "$SSSNAKE_KEYSTORE_BASE64" | base64 --decode > "$SSSNAKE_KEYSTORE"
+          unset SSSNAKE_KEYSTORE_BASE64
+          ./build.sh --release
+          sha256sum Sssnake.apk > Sssnake.apk.sha256
+      - name: Publish APK and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Sssnake $GITHUB_REF_NAME" \
+            --notes 'Download Sssnake.apk for Android 6.0 or newer. The SHA-256 file verifies the download. Release builds cannot update a debug-signed installation.' \
+            Sssnake.apk Sssnake.apk.sha256

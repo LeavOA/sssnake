@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 940 316">
+<defs>
+ <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fffca1"/><stop offset=".26" stop-color="#fff351"/><stop offset=".61" stop-color="#ffda27"/><stop offset="1" stop-color="#ff9625"/></linearGradient>
+ <path id="s" d="M98 24C93 3 36-9 14 17C-11 48 11 74 49 84Q65 90 54 96C39 101 19 75 7 90C-17 121 36 140 70 133C117 123 116 71 72 57C61 52 41 50 46 41C54 32 73 52 86 48Q100 44 98 24Z"/>
+ <g id="letters" fill-rule="evenodd">
+ <use xlink:href="#s" transform="translate(27 76) rotate(-10) scale(1.45 1.47)"/>
+ <use xlink:href="#s" transform="translate(188 103) rotate(-8)"/>
+ <use xlink:href="#s" transform="translate(299 87) rotate(-4)"/>
+ <path transform="translate(411 79) rotate(-1)" d="M1 21Q0 3 19 3Q41 1 45 14C72-13 122 2 120 43L120 115Q121 135 96 134Q73 135 74 115L74 61C74 33 47 38 47 61L47 115Q47 135 23 135Q0 135 1 115Z"/>
+ <path transform="translate(544 76) rotate(5)" d="M79 15Q83 1 103 2Q126 3 125 24V114Q125 134 103 134Q81 135 79 121C52 151 1 132 1 69C1 9 50-16 79 15ZM63 44C39 44 39 95 63 95C87 95 87 44 63 44Z"/>
+ <path transform="translate(684 38) rotate(10)" d="M0 22Q0 1 24 1Q48 2 48 21L48 99L81 62Q95 44 114 62Q131 78 115 94L85 121L116 156Q131 173 111 188Q93 202 79 184L48 143V173Q48 192 23 192Q0 191 0 172Z"/>
+ <path transform="translate(799 117) rotate(13)" d="M46 80C58 107 99 79 108 92C137 129 57 152 20 119C-18 84-1-1 64 0C105-1 127 30 122 65Q121 81 105 80ZM46 54L82 54C82 29 49 29 46 54Z"/>
+ </g>
+ <path id="spark" d="M0-32Q5-5 26 0Q5 5 0 32Q-5 5-26 0Q-5-5 0-32"/>
+</defs>
+<g stroke-linejoin="round" stroke-linecap="round">
+ <g stroke="#093c45" stroke-width="23" fill="#093c45"><use xlink:href="#letters" y="17"/><use xlink:href="#letters"/></g>
+ <use xlink:href="#letters" y="11" stroke="#14665b" fill="#14665b" stroke-width="10"/>
+ <use xlink:href="#letters" stroke="#fff8d5" stroke-width="10" fill="#fff8d5"/>
+ <use xlink:href="#letters" fill="#e77518"/>
+ <use xlink:href="#letters" y="-6" fill="url(#gold)"/>
+ <path d="M50 110Q48 79 87 72M202 122q7-16 27-17m84 2q6-14 26-15m82 8q-1-13 12-13m35 3q16-9 30-1m57 13q11-12 23-10m112-19 2-15q2-8 14-6m95 94q19-16 40-8" stroke="#fffec4" stroke-width="9" fill="none"/>
+ <g fill="#fffec4"><circle cx="104" cy="71" r="5"/><circle cx="244" cy="103" r="4"/><circle cx="853" cy="153" r="4"/></g>
+ <g stroke="#fffde5" stroke-width="5" fill="#ffd524"><use xlink:href="#spark" x="242" y="46"/><use xlink:href="#spark" x="852" y="81"/><use xlink:href="#spark" transform="translate(594 33) scale(.6)"/></g>
+</g></svg>

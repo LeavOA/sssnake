@@ -1,0 +1,8 @@
+*.apk
+*.apk.idsig
+*.apk.sha256
+*.jks
+*.keystore
+*.p12
+*.password
+local.properties
