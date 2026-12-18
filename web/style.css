@@ -9,7 +9,7 @@ button,input{font:inherit;color:inherit;border:0;outline-offset:4px}
 button{background:none;cursor:pointer;touch-action:manipulation;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;padding:0;transition:transform .12s}
 button:active{transform:scale(.94)}button:disabled{cursor:default}
 svg{width:1.2em;height:1.2em;fill:currentColor;flex-shrink:0}
-#home,#play,#shade{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#home,#play,#shade{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center}
 #home{flex-direction:column;background:#64ddf2 url(art/valley.svg) center/cover no-repeat;font-size:var(--unit);padding-bottom:9em}
 .round{width:clamp(46px,7.4vmin,72px);height:clamp(46px,7.4vmin,72px);border:3px solid #184c54;border-radius:50%;font-size:clamp(23px,4vmin,38px);background:linear-gradient(#fffef0,#fff3c8);box-shadow:inset 0 -4px #f1d399,0 3px #114955,0 6px 0 #06455328;color:#18505a}
 .corner{position:absolute;z-index:1;top:max(var(--pad),env(safe-area-inset-top))}.left{left:max(var(--pad),env(safe-area-inset-left))}.right{right:max(var(--pad),env(safe-area-inset-right))}
@@ -43,6 +43,9 @@ h1:before,h1:after{content:'';width:.87em;height:.55em;background:var(--ink);cli
 .new span{display:flex;align-items:center;justify-content:center;color:#177668;background:#fffef0;border:4em solid #20776c;border-radius:50%;width:101em;height:101em;box-shadow:0 6em #20776c,inset 0 -5em #d6edce}
 .new svg{width:57em;height:57em}
 .homeLinks{display:flex;align-items:stretch;gap:clamp(8px,1.6vmin,20px)}
+#leaders{top:calc(max(var(--pad),env(safe-area-inset-top)) + clamp(46px,7.4vmin,72px) + 10px);background:#ffdf68}
+#leaders img{width:76%}
+@media(max-aspect-ratio:4/5),(max-height:560px){#leaders{top:max(var(--pad),env(safe-area-inset-top));right:calc(max(var(--pad),env(safe-area-inset-right)) + clamp(46px,7.4vmin,72px) + 9px)}}
 #help,#android{background:#fffce7;font-size:23em;border-width:.13em;min-height:2.35em;margin-top:.55em;padding:.34em .95em .45em .71em;box-shadow:inset 0 -.15em #f5daa3,0 .16em var(--deep);gap:.47em}
 #android{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:white;background:#116b67;box-shadow:inset 0 -.15em #105558,0 .16em var(--deep)}
 #android svg{color:#cbff72}
@@ -133,7 +136,7 @@ input{user-select:text;-webkit-user-select:text;display:block;background:white;b
   #roster h4{font-size:18px}.wildKey span{margin:0 2px}
 }
 .reward{display:block;width:55%;margin:auto;background:radial-gradient(#fff67c,#ffef8a00 72%)}
-#play,#field{touch-action:none}#field,#projected,#numbers{position:absolute;width:100%;height:100%;inset:0}
+#play,#field{touch-action:none}#field,#projected,#numbers{position:absolute;width:100%;height:100%;left:0;top:0}
 #numbers,#projected{pointer-events:none;direction:ltr}
 #actions,.track strong,.choice>div{direction:ltr}
 .track strong{display:block}
@@ -159,7 +162,7 @@ input{user-select:text;-webkit-user-select:text;display:block;background:white;b
 .hud{position:absolute;left:var(--pad);right:var(--pad);top:var(--pad);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}.hud button{pointer-events:auto}
 #progress{background:var(--ivory);border:3px solid var(--deep);border-radius:24px;box-shadow:0 4px var(--deep);padding:4px 14px 6px 5px;gap:6px;font-size:clamp(15px,2.7vmin,23px);text-align:left}#portrait{width:2.6em}#progress>span{min-width:9em}
 .track{margin-top:3px;background:#205465;display:block;border-radius:20px;position:relative;text-align:center;font-size:.82em;color:white;overflow:hidden;padding:2px 0}
-.track i{position:absolute;inset:0 auto 0 0;background:#59be43}.track strong{position:relative;text-shadow:0 1px 2px #0f3b31}
+.track i{position:absolute;top:0;bottom:0;left:0;background:#59be43}.track strong{position:relative;text-shadow:0 1px 2px #0f3b31}
 #active,#mission,#hint,#toast{position:absolute;pointer-events:none}
 #active{left:var(--pad);top:calc(var(--pad) + clamp(67px,10vmin,95px));display:flex;gap:5px;flex-wrap:wrap}
 #active span,#mission,#hint,#toast{color:#fffdf4;font-size:clamp(15px,2.6vmin,23px);background:#103e50ed;padding:8px 15px;border-radius:23px;white-space:nowrap}
@@ -181,6 +184,16 @@ input{user-select:text;-webkit-user-select:text;display:block;background:white;b
 #wear,.perk{background:#ffe782;border-radius:16px;padding:9px;color:var(--deep)}
 #wear{position:sticky;top:-1px;z-index:2;box-shadow:0 2px 0 #eeac39}
 #toast.gain{left:62%;top:36%;font-size:clamp(16px,3vmin,24px);padding:5px 10px}
+#multiplier,#product{position:absolute;pointer-events:none;text-align:center;display:flex;align-items:center;gap:.4em;border:3px solid #fff4bd;border-radius:1.3em;box-shadow:0 0 0 3px var(--ink),0 6px 0 var(--ink);font-size:clamp(15px,2.75vmin,24px);padding:.28em .8em;animation:pop .14s ease-out}
+#multiplier{top:63%;background:#ffce37;color:var(--ink)}
+#multiplier strong,#product strong{font-size:1.8em;line-height:1.05}
+#product{top:var(--pad);background:#103e50;color:#fffce7;border-color:#ffda43;flex-direction:column;gap:.12em;line-height:1.12;max-width:calc(100% - 114px)}
+#product strong{color:#ffdf52;white-space:nowrap;font-size:min(1.94em,8vw)}
+#play.scoring #progress{display:none}
+#play.scoring .hud{justify-content:flex-end}
+#play.scoring #active{top:calc(var(--pad) + 4.8em)}
+#play.scoring.battle #mission{top:calc(var(--pad) + clamp(78px,13vmin,114px));left:auto;right:auto}
+@media(max-height:490px){#product{flex-direction:row;gap:1em;font-size:clamp(13px,3.7vmin,17px)}#product strong{font-size:1.5em}#play.scoring.battle #mission{top:57px}#multiplier{font-size:14px}}
 .pauseBody p{overflow-wrap:anywhere}
 @media(max-height:540px) and (orientation:landscape){
   .sheet:has(.pauseBody){width:min(94vw,620px);padding:12px 20px 17px}
@@ -189,3 +202,30 @@ input{user-select:text;-webkit-user-select:text;display:block;background:white;b
   .pauseBody .primary,.pauseBody .secondary{font-size:18px;min-height:44px}
 }
 @media(max-height:490px){#progress{font-size:14px}.hud{top:8px}#mission{top:10px;right:70px}#active{top:66px}#toast{top:21%}#toast.gain{top:28%}#hint{bottom:11%}.sheet{padding-top:17px}.sheet h2{margin-bottom:10px}.avatars{grid-template-columns:repeat(6,1fr)}.avatars img{max-width:40px}}
+/* Older Android WebViews invalidate an entire var() declaration if it uses min/max/clamp. */
+@supports not (width:clamp(1px,2px,3px)){
+  :root{--pad:12px}
+  #home{font-size:.099vw}
+  @media(min-aspect-ratio:113/100){#home{font-size:.112vh}}
+  @media(max-aspect-ratio:4/5){
+    #home{font-size:.085vh}
+    h1{font-size:7vw}
+    #help,#android,.addSmall{font-size:4vw}
+    #row .stats{font-size:13px}
+  }
+  @media(min-aspect-ratio:4/5) and (max-height:560px){
+    #home{font-size:.074vw}h1{font-size:3.3vw}
+    .card{width:25vw;height:78vh}
+    #help,#android{font-size:14px}
+  }
+  .corner,#leaders{top:12px}.left{left:12px}.right{right:12px}
+  #leaders{right:68px}.round{width:46px;height:46px;font-size:23px}
+  .restart{font-size:15px}.homeLinks>*{margin:5px}
+  .sheet{width:94vw;max-width:490px;padding:22px 14px}
+  .sheet h2{font-size:25px}.stack,.avatars,.records{grid-gap:10px}
+  #progress,#mission,#hint,#toast,#active span,#multiplier,#product{font-size:16px}
+  #active,#mission,#play.scoring.battle #mission{top:85px}
+  #play.battle #mission{font-size:22px}
+  #actions button{width:68px;height:68px;font-size:15px;margin:4px}
+  #product strong{font-size:25px}
+}

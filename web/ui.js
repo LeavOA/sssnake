@@ -21,7 +21,7 @@ const emojis=['fox','panda','tiger_face','rabbit_face','frog','lion','unicorn','
 const img=(name,css='')=>`<img class="${css}" src="art/${name}.png" alt="">`;
 const clean=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const key='sssnake:1';
-let profiles=[];
+let profiles=[],leaderboard=[];
 let settings={sound:true,music:true,muted:false,calm:false,mirror:false,light:false,lang:/^(he|iw)\b/.test(navigator.language)?'he':'en'};
 let writable=true,last=0;
 try {
@@ -31,17 +31,20 @@ try {
     for(const p of saved.profiles) {
       if(!p.started && ((p.name==='Milo' && p.icon==='fox') || (p.name==='Luna' && p.icon==='panda'))) continue;
       if(p.unlocked===undefined) p.unlocked=p.wins;
+      if(!p.id) p.id=Date.now()+profiles.length;
+      if(!p.run) p.run=runStats(!!p.started);
       if(p===saved.profiles[saved.last]) last=profiles.length;
       profiles.push(p);
     }
     restoreLayout(profiles,saved.cellSize);
+    leaderboard=saved.leaderboard||[];
     Object.assign(settings,saved.settings);
   }
 } catch(e) { writable=false; $('#storage').hidden=false; }
 function save() {
   if(!writable) return;
   if(game) game.checkpoint();
-  try { localStorage.setItem(key,JSON.stringify({profiles,settings,last,cellSize})); }
+  try { localStorage.setItem(key,JSON.stringify({profiles,leaderboard,settings,last,cellSize})); }
   catch(e) { writable=false; $('#storage').hidden=false; }
 }
 let audio, nextBeat=0,beat=0;
@@ -59,7 +62,9 @@ function note(f,h=.12,delay=0,music=false) {
 }
 const song=[392,494,587,659,587,0,494,0,440,523,659,784,659,0,523,0,494,587,740,880,784,659,587,0,440,523,494,440,392,0,294,0];
 function music() {
-  if(!audio || settings.muted || !settings.music || audio.currentTime<nextBeat) return;
+  if(!audio || settings.muted || !settings.music) return;
+  if(game.boss) { bossMusic(audio,game.stage,game.p.stars,!!narrator);return; }
+  if(audio.currentTime<nextBeat) return;
   nextBeat=audio.currentTime+.265;
   if(beat%4===0) note([196,220,247,165][Math.floor(beat/8)],.56,0,true);
   if(song[beat]) note(song[beat],.27,0,true);
@@ -95,6 +100,9 @@ function localize() {
   }
   $('#help').innerHTML=img('open_book')+tr('How to play');
   $('#android span').textContent=tr('Get Android app');
+  $('#leaders').title=tr('Leaderboard');
+  $('#leaders').setAttribute('aria-label',tr('Leaderboard'));
+  $('#multiplier span').textContent=tr('Next bite');
   $('#addPlayer').innerHTML=icon('add')+tr('New player');
   $('#storage').textContent=tr('Can’t save here. Progress will last only this session.');
   if(game) {$('#toast').hidden=true;hud();scene.draw(game,true);}
@@ -105,7 +113,9 @@ function options(close) {
   const group=(label,k,choices)=>`<div class="option choice" role="group" aria-label="${tr(label)}">${tr(label)}<div>${choices.map(([v,name])=>`<button data-key="${k}" data-value="${v}" aria-pressed="${settings[k]===v}">${name}</button>`).join('')}</div></div>`;
   dialog('Settings',group('Language','lang',[['en','English'],['he','עברית']])+
     group('Sprint & jump','mirror',[[true,tr('Left')],[false,tr('Right')]])+
-    Object.keys(opts).map(k=>`<button class="option" data-option="${k}" aria-pressed="${settings[k]}">${tr(opts[k])}<i>${tr(settings[k]?'On':'Off')}</i></button>`).join('')+`<p>${tr('Saved on this device')}</p>`+button('done','Done'),close);
+    Object.keys(opts).map(k=>`<button class="option" data-option="${k}" aria-pressed="${settings[k]}">${tr(opts[k])}<i>${tr(settings[k]?'On':'Off')}</i></button>`).join('')+`<p>${tr('Saved on this device')}</p>`+
+    (window.SssnakeUpdates?button('update','Check for updates','secondary'):'')+button('done','Done'),close);
+  if(window.SssnakeUpdates) $('#update').onclick=()=>{save();window.SssnakeUpdates.check(language);};
   for(const el of sheet.querySelectorAll('[data-key]')) el.onclick=()=>{
     const key=el.dataset.key;
     settings[key]=key==='lang'?el.dataset.value:el.dataset.value==='true';
@@ -138,9 +148,8 @@ function help(close) {
   $('#openWildlife').onclick=()=>fieldGuide(()=>help(close));
   $('#done').onclick=close;
 }
-function fieldGuide(close) {
-  // Each family has a name at index 0, then one tip per rank.
-  const notes={
+// Each family has a name at index 0, then one tip per rank.
+const notes={
     beetle:['Beetle',
       'Its antennae point the way. Aim just ahead!',
       'It bends its path. Watch the antennae and cut across.',
@@ -155,33 +164,36 @@ function fieldGuide(close) {
       'Stay close through two bends. It needs a rest after that!',
       'Watch its wing for the next turn. Follow until it tires.',
       'Stay in its golden trail to tire it out faster.'],
-    Bolt:['Bolt Bunny','Ride the arrows, then steer toward the golden bunny.'],
+    Bolt:['Bolt Bunny','Ride the arrows, then steer toward the golden bunny.',
+      'Boost on the pad, then follow the bend in the arrows.',
+      'Two quick turns! Race across the zigzag to the last arrow.'],
     Bubble:['Bubble Skipper',
       'Little bubbles are breaths. Catch it in the big ring.',
       'It swims as it rises. Aim ahead for the big ring.',
       'Two little breaths first. Go for the big ring!',
-      'The bubbles curve. Cut across to the big ring.'],
+      'It hooks back on its last breath. Cut across the bubbles.'],
     Glowbug:['Glowbug',
-      'Follow the glow and aim just ahead of the light.',
-      'The glowing trail bends wide. Take the shortcut across.',
-      'It turns quickly. Cut across the glowing bends.'],
+      'Faster than you! Cut across the oval to meet the light.',
+      'It draws an eight. Meet it at the crossing.',
+      'A double eight! Pick a crossing and time your bite.',
+      'It weaves out, then flies straight back. Cut across the return lane.'],
     Peek:['Peekaboo Mouse',
       'Turn away to coax it out. When the ears pop up, curve back.',
-      'Look away, then cut it off on the way to the marked hole.',
-      'It runs sooner! Turn away, then aim for the marked hole.'],
+      'Two leaps! Approach each hole, then turn away. Catch it resting.',
+      'Three quick leaps! Visit each gold hole and turn away again.'],
     Mirror:['Mirror Mink',
       'It copies you like a mirror. Steer toward the line to meet.',
-      'It mirrors you across a slanted line. Aim for the line.',
-      'It swaps sides! Find the new mirror line and steer toward it.'],
+      'It copies late. Turn sharply to beat it to the slanted line.',
+      'It swaps sides! Turn toward the new line before it copies you.'],
     Spinner:['Spinner',
       'It circles a flower. Cut across the circle to meet it.',
       'It flies in an oval. Cut across the narrow part.',
-      'It turns back at the mark. Meet it on the way back.'],
+      'It shoots across the flower when it turns. Aim for the middle.'],
     Puff:['Puffball',
       'Watch it drift. Aim where the wind will carry it.',
       'A gust pushes it farther. Aim a little farther ahead.',
       'The wind turns. Follow the new drift, not the old one.',
-      'Gusts change quickly. Aim just ahead after each turn.'],
+      'Four gusts in a row! Catch it in the calm between gusts.'],
     Hitch:['Hitchhiker Gecko',
       'Go straight until it rides beside you. Turn wide to toss it ahead.',
       'Go straight for a ride, then turn wide the way the arrow points.',
@@ -189,51 +201,54 @@ function fieldGuide(close) {
       'Go straight, then follow both arrows in a gentle S.'],
     Chime:['Chime Cricket',
       'Count three wing flashes. Meet it on the landing shadow.',
-      'Watch for the pause, then two hops. Aim for the second shadow.'],
+      'A short hop, then a long one. Aim for the gold landing ring.'],
     Kite:['Kite Squirrel',
-      'Hold Jump to glide through the feather. Catch it as it lands ahead.',
-      'Follow the curving shadow. Hold Jump through the feather, then meet it ahead.'],
+      'Get close to make it glide. Jump to meet it or race to the ring.',
+      'It glides in an S. Skip the bends and aim for the landing.',
+      'It doubles back over your tail! Turn early or jump to catch it.'],
     snake:['Hunter Snake',
       'The green snake gives chase. Lead it into a tree!',
-      'The striped snake chases longer. Put a tree between you.',
-      'The purple snake guesses your path. Change direction to fool it.',
-      'The cobra ends with a dash. Turn off the stripe when it locks in.'],
+      'The gold arrow shows its next turn. Dodge the other way!',
+      'It aims ahead each turn. Change course when the gold arrow appears.',
+      'Dodge its turns, then get off the stripe before the cobra dashes.'],
     Ram:['Ram',
       'It charges straight down the stripe. Steer to the side.',
-      'It aims ahead of you. Once the stripe stops moving, turn away.'],
+      'It aims ahead and speeds up at the gold marks. Leave the stripe early!'],
     Crab:['Sideways Crab',
       'It scuttles across your path. Slip behind it.',
       'It crosses a wider strip. Go around behind it.',
-      'Watch for a second warning! Stay out of its way back.'],
+      'It steps sideways into a new lane to come back. Watch the second stripe!'],
     Viper:['Burrowing Viper',
       'It pops up where you just ate. Keep moving away from the mark.',
       'It remembers two bites! Steer clear of both meal spots.',
-      'It tunnels between two meals. Avoid the marks at both ends.'],
+      'Two bites far apart? It pops up in the middle too. Avoid all three rings!'],
     Leaper:['Leaping Lizard',
       'It jumps at your spot. Leave the marked circle.',
       'It aims ahead. Turn away from the landing mark.',
-      'Two jumps! Dodge the first mark and watch for the next.'],
+      'It bounces straight on. Leave the red ring and dodge the gold one next!'],
     Clock:['Clockwork Pangolin',
       'It rolls when you turn. Lift your finger to go straight and freeze it!',
-      'The track has a corner. Go straight to freeze it before the bend.',
-      'Two bends in the track! Go straight to stop it, then steer clear.'],
+      'It speeds up after the bend. Go straight to freeze it!',
+      'Slow, fast, slow! Go straight to freeze it on the double arrow.'],
     Swing:['Swingtail Serpent',
-      'It swings around a post. Stay outside the curved line.',
-      'It swings back! Stay outside until both swings are over.',
-      'The next swing is shorter. Keep clear of the new inner curve.'],
+      'It swings fastest in the middle. Stay outside the curve.',
+      'It slows down at the end, then swings back! Stay clear.',
+      'The third swing cuts inside. Dodge before it speeds up in the middle!'],
     Magpie:['Greedy Magpie',
       'It guards the nearest snack. Pick another. It won’t steal this one!',
       'It guards the biggest bite. Pick another or use a Magnet.',
       'It guards two snacks in turn. Choose one off its path.',
-      'It picks again after landing. Watch for a new warning.'],
+      'After landing it picks a snack ahead of you. Turn away from the new ring.'],
     Echo:['Echo Drake',
       'It copies your path from its own spot. Curve, then dodge the copy.',
       'It copies a longer trail. Steer away from the whole marked path.',
-      'It copies two bends. Draw a path that sends it away from you.'],
+      'It follows your trail backwards from its own spot. Watch the double arrows!'],
     Ripple:['Ripple Toad',
       'Puffy cheeks mean a wave! Steer through the gap or jump.',
-      'Two waves! Aim where the gaps line up to slip through both.']
+      'Two waves! Gold shows the next gap. Steer between the two arrows.']
   };
+function animalName(id) { return tr(notes[id][0]); }
+function fieldGuide(close) {
   function backToHelp() {
     sheet.classList.remove('fieldGuide');
     close();
@@ -324,7 +339,11 @@ function edit(p) {
   };
   if(p) $('#remove').onclick=()=>{
     dialog(tr('Remove %?',clean(p.name)),img(p.icon,'portrait')+`<p>${tr('This removes this player’s progress and all their skins from this device.')}</p><div class="stack">${button('keep','Keep player')}${button('delete','Remove permanently','danger')}</div>`,()=>edit(p));
-    $('#keep').onclick=()=>edit(p); $('#delete').onclick=()=>{profiles.splice(profiles.indexOf(p),1);last=0;save();showHome();};
+    $('#keep').onclick=()=>edit(p); $('#delete').onclick=()=>{
+      profiles.splice(profiles.indexOf(p),1);
+      leaderboard=leaderboard.filter(record=>record.id!==p.id);
+      last=0;save();showHome();
+    };
   };
 }
 function details(p) {
@@ -355,12 +374,30 @@ function wardrobe(p,close,choosing=false) {
   };
 }
 function victory(i) {
-  stop();save();
-  dialog(i===10?'Dragon Champion!':game.newUnlock?'New skin!':'Boss beaten!',`<img class="reward" src="${preview(i)}" alt=""><h2>${tr(skins[i][0])}</h2><p class="perk">${tr(perks[i])}</p>${game.newUnlock?`<p>${tr('Available when you start a new game.')}</p>`:''}<p>${tr(i===10?'All ten bosses beaten!':'Break any gold wall!')}</p>${button('continue','Continue')}`,null);
+  stop();
+  $('#toast').hidden=true;
+  hud();
+  if(i===10) {
+    finishRun(game.p,leaderboard);
+    save();
+    showFinale(game.p);
+    if(audio && settings.music && !settings.muted) finaleMusic(audio);
+    return;
+  }
+  save();
+  dialog(game.newUnlock?'New skin!':'Boss beaten!',`<img class="reward" src="${preview(i)}" alt=""><h2>${tr(skins[i][0])}</h2><p class="perk">${tr(perks[i])}</p>${game.newUnlock?`<p>${tr('Available when you start a new game.')}</p>`:''}<p>${tr('Break any gold wall!')}</p>${button('continue','Continue')}`,null);
   $('#continue').onclick=resume;
 }
 let nextCheer=Math.floor(Math.random()*cheers.length);
-function gameEvent(type,text) {
+function gameEvent(type,text,base) {
+  if(type==='product') {
+    const clip=`${text}-times-${base}`;
+    game.product={factor:text,base,until:game.time+3.4};
+    $('#toast').hidden=true;
+    if(game.boss) announceQuestion(game.challenge,clip);
+    else { silenceVoice();playVoice(clip); }
+    return;
+  }
   if(type==='win') {
     [523,659,784,1047,1319].forEach((f,i)=>note(f,.42,i*.12));
     victory(text);
@@ -385,14 +422,18 @@ function gameEvent(type,text) {
 function start(p) {
   last=profiles.indexOf(p);p.started=true;save(); home.hidden=true;play.hidden=false;$('#toast').hidden=true;
   if(!scene) scene=new Scene($('#field')); else scene.resize();
-  game=new Adventure(p,gameEvent); $('#portrait').src='art/'+p.icon+'.png'; resume();
+  game=new Adventure(p,gameEvent); $('#portrait').src='art/'+p.icon+'.png';
+  if(game.finished) { $('#hint').hidden=true;hud();scene.draw(game,true);showFinale(p); }
+  else resume();
 }
 function resume() {
+  stopBossMusic();
   dismiss(); playing=true;ready=true;game.hurt=Math.max(game.hurt,1.15);
   $('#hint').hidden=false;$('#hint').innerHTML=icon('drag')+tr('Drag to steer')+(game.p.snacks<4?'<br>'+tr('Eat smaller or equal numbers'):'');
   hud(); scene.draw(game,true);
 }
 function stop() {
+  stopBossMusic();
   silenceVoice();
   cancelAnimationFrame(frame);playing=false;ready=false;steer=null;jumpId=null;$('#joystick').hidden=true;
   if(game) game.held=false;
@@ -424,7 +465,7 @@ function playVoice(clip,next) {
   line.onerror=finish;
   const playback=line.play();
   if(playback) playback.catch(error=>{
-    if(error.name!=='AbortError') console.warn('Boss recording unavailable:',clip,error.message);
+    if(error.name!=='AbortError') console.warn('Recording unavailable:',clip,error.message);
     finish();
   });
 }
@@ -452,7 +493,18 @@ function hud() {
   }
   if(!$('#toast').hidden && g.time>toastUntil) $('#toast').hidden=true;
   const seconds=n=>Math.ceil(n)+(language==='he'?' ש׳':'s');
-  let html=p.multi>1?'<span>'+tr('Next bite')+' '+mathText('×'+p.multi)+'</span>':'';
+  const badge=$('#multiplier');
+  badge.hidden=p.multi===1;
+  if(!badge.hidden) setText(badge.lastElementChild,p.multi+'×');
+  const result=$('#product');
+  result.hidden=!g.product || g.time>=g.product.until;
+  play.classList.toggle('scoring',!result.hidden);
+  if(!result.hidden) {
+    const {factor,base}=g.product;
+    setText(result.firstElementChild,`${factor} × ${base} = ${factor*base}`);
+    setText(result.lastElementChild,productText(factor,base));
+  }
+  let html='';
   for(const k in g.effects) html+='<span>'+tr(k)+' '+seconds(g.effects[k])+'</span>';
   const active=$('#active'); if(active.innerHTML!==html) active.innerHTML=html;
   for(const k of ['dash','jump']) {
@@ -466,11 +518,13 @@ function loop(now) {
   if(!playing || ready) return;
   const elapsed=now-prev;
   if(elapsed>=(settings.light?32:15)) {
+    // Active wall time, not capped physics time. Menus and the steering prompt don't run this loop.
+    if(!game.finished) game.p.run.seconds+=elapsed*.001;
     prev=now; let dt=Math.min(.09,elapsed*.001);
     while(dt>0 && playing) { const d=Math.min(dt,1/60);game.tick(d);dt-=d; }
     scene.adapt(elapsed);
     scene.draw(game,settings.calm);
-    if(now-lastHUD>80) {lastHUD=now;hud();}
+    if(playing && now-lastHUD>80) {lastHUD=now;hud();}
     if(now-lastSave>3500) {lastSave=now;save();}
     if(playing) music();
   }
@@ -508,6 +562,7 @@ $('#sound').onclick=()=>{
   apply();save();
 };
 $('#addPlayer').onclick=()=>edit();
+$('#leaders').onclick=()=>showLeaderboard(dismiss);
 $('#android').hidden=location.protocol!=='https:' && location.protocol!=='http:';
 $('#help').onclick=()=>help(dismiss);$('#pause').innerHTML=icon('pause');$('#pause').onclick=pause;$('#progress').onclick=pause;
 window.gameBack=()=>{ if(back) back();else if(playing) pause();else if(!shade.hidden) return true;else return false;return true; };
@@ -520,7 +575,7 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>{ if(game && e.code==='Space') game.held=false; });
 window.addEventListener('resize',()=>{if(game){scene.resize();scene.draw(game,true);}else scrollControls();});
-function interrupt(){if(playing) pause();else {silenceVoice();save();}if(audio) audio.suspend();}
+function interrupt(){if(playing) pause();else {silenceVoice();stopBossMusic();save();}if(audio) audio.suspend();}
 document.addEventListener('visibilitychange',()=>{if(document.hidden) interrupt();});
 window.addEventListener('pagehide',interrupt);window.addEventListener('blur',()=>{if(playing) pause();else silenceVoice();});
 window.addEventListener('contextmenu',e=>e.preventDefault());

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+import './foes.mjs';
 
 const code=['words','game','prey','foes'].map(name=>readFileSync(new URL(`../web/${name}.js`,import.meta.url),'utf8')).join('\n');
-const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,translate}=runInNewContext(`
+const {Adventure,newPlayer,freshRun,finishRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,translate,productText}=runInNewContext(`
   let seed=123;
   Math.random=()=> (seed=seed*16807%2147483647)/2147483647;
   ${code}
@@ -12,7 +13,7 @@ const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,c
     const q=question(stage,round);
     return {display:bossPrompt(q),clip:q.clip};
   }
-  ;({Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,
+  ;({Adventure,newPlayer,freshRun,finishRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,productText,
     translate(lang,text) { language=lang;return tr(text); }})
 `);
 const events=[];
@@ -70,6 +71,24 @@ for(const [kind,value] of [1,3,5,9].entries()) {
 }
 for(const m of [2,3]) {
   const g=arena(10);g.pickup({type:'×'+m});food(g,9,2);g.field(.01);assert.equal(g.p.level,10+5*m);assert.equal(g.p.multi,1);
+}
+for(const [first,last] of [[2,3],[3,2],[3,3],[2,2]]) {
+  const g=arena(950,9);
+  g.pickup({type:'×'+first});g.pickup({type:'×'+last});
+  creature(g,'Runner',949);g.eat(0);
+  assert.deepEqual(events.at(-1),['product',last,12]);
+  assert.equal(g.p.level,950+12*last);
+  assert.equal(g.p.multi,1);
+  creature(g,'berry',949);g.eat(0);
+  assert.equal(g.p.level,951+12*last);
+  assert.equal(g.p.run.counts.Runner,1);
+  assert.equal(g.p.run.counts['×'+last],first===last?2:1);
+}
+{
+  const g=arena(99);
+  g.pickup({type:'×2'});food(g,91);g.eat(0);
+  assert.equal(g.p.level,100);assert.ok(g.boss);
+  assert.deepEqual(events.at(-1),['product',2,1]);
 }
 {
   const g=arena(70);food(g,90);g.field(.01);assert.ok(g.p.level<70 && !g.p.snacks);
@@ -197,6 +216,11 @@ for(const m of [2,3]) {
     clips.add(clip);
   }
   for(const clip of victoryCheers) clips.add(clip);
+  for(const m of [2,3]) for(let n=1;n<=12;n++) clips.add(`${m}-times-${n}`);
+  for(const lang of ['he','en']) {
+    translate(lang,'Level');
+    assert.equal(productText(2,12),lang==='he'?'2 כפול 12 שווה 24':'2 times 12 equals 24');
+  }
   assert.deepEqual(clips,new Set(lines.keys()));
   assert.equal(lines.get(askBoss('en',0).clip).en,'Eat the smaller number!');
   assert.equal(lines.get(askBoss('he',1).clip).he,'אכלו את המספר הגדול!');
@@ -246,11 +270,11 @@ for(const m of [2,3]) {
   assert.ok(hit.p.level<20 && !hit.hunter,'hunter can bite but stops after a hit');
 }
 {
-  const g=arena(436,4);g.time=4;
+  const g=arena(434,4);g.time=4;
   const clock=creature(g,'Clock',441,-4);
   g.field(.01);assert.equal(g.hunter,clock);
   const glow=creature(g,'Glowbug',431,0);
-  assert.equal(glow.value,4);
+  assert.equal(glow.value,6);
   g.field(.01);
   assert.equal(g.p.level,440);assert.equal(clock.n,441);
   creature(g,'berry',433);
@@ -290,7 +314,8 @@ for(const m of [2,3]) {
         if(q.kind===3) assert.ok(q.n>p.level && q.n<=p.level+12);
       }
     }
-    assert.ok(roster.prey.length>=3 && roster.prey.length<=5);
+    assert.ok(roster.wild.length>=2 && roster.wild.length<=5);
+    assert.deepEqual([...roster.prey],[...roster.wild,'Bolt']);
     assert.equal(roster.foes.length,3);
     assert.deepEqual([...found].sort(),[...roster.prey,...roster.foes].sort(),'zone '+(zone+1));
   }
@@ -372,12 +397,82 @@ for(const m of [2,3]) {
   assert.ok(gecko.eaten,'S-turn spills the gecko into reach');
 }
 {
-  const g=arena(850,8);
-  const kite=creature(g,'Kite',849,5);
-  g.jump();advance(g,92);
-  assert.ok(kite.unreachable && !kite.eaten && kite.carry);
-  g.held=false;advance(g,66);
-  assert.ok(kite.eaten,'the squirrel lands ahead of a gliding player');
+  let previous=0;
+  for(let zone=3;zone<=6;zone++) {
+    const g=arena(zone*100+50,zone),q=creature(g,'Glowbug',g.p.level,10);
+    for(let i=0;i<90 && q.mode!=='loop';i++) g.field(1/60);
+    assert.equal(q.mode,'loop');
+    let length=0,frames=0,crossings=0,side=0,straight=0;
+    do {
+      const x=q.x,y=q.y;
+      g.field(1/60);frames++;
+      length+=Math.hypot(x-q.x,y-q.y);
+      if(Math.abs(q.y-q.hubY)>.05) {
+        const next=Math.sign(q.y-q.hubY);
+        if(side && next!==side) crossings++;
+        side=next;
+      } else if(q.x<x) straight+=x-q.x;
+      assert.equal(region(q.x,q.y),zone);
+    } while(q.gate!==0 && frames<600);
+    assert.ok(frames<600,'repeats its track');
+    const speed=60*length/frames;
+    assert.ok(speed>g.pace && speed>previous);previous=speed;
+    assert.equal(crossings,[2,3,7,5][zone-3]);
+    if(zone===6) {
+      for(let i=0;i<90 && q.gate===0;i++) {
+        const x=q.x;g.field(1/60);
+        if(q.gate===0) {assert.ok(Math.abs(q.y-q.hubY)<.001);straight+=x-q.x;}
+      }
+      assert.ok(straight>11,'slalom has a straight return leg');
+    }
+    g.x=q.x;g.y=q.y;g.field(.01);assert.ok(q.eaten,'intercept the circuit');
+  }
+}
+for(const zone of [4,5]) {
+  const g=arena(zone*100+50,zone),q=creature(g,'Peek',g.p.level,4);
+  for(let hop=0;hop<zone-2;hop++) {
+    g.x=q.x-4;g.y=q.y;g.angle=0;g.field(.02);
+    assert.ok(q.hidden);g.angle=Math.PI;
+    for(let i=0;i<70 && q.mode!=='leap';i++) g.field(1/60);
+    assert.equal(q.mode,'leap');
+    const {tx,ty}=q;
+    let high=false,frames=0;
+    while(q.mode==='leap' && frames++<32) {g.field(1/60);high||=q.z>1;}
+    assert.ok(high && frames<=(zone===4?28:21));
+    assert.ok(Math.hypot(q.x-tx,q.y-ty)<.001);
+    if(q.hops) {
+      for(let i=0;i<50;i++) g.field(1/60);
+      assert.ok(q.hidden,'it waits for pursuit at the new hole');
+    }
+  }
+  assert.equal(q.mode,'rest');
+  g.x=q.x;g.y=q.y;g.field(.01);assert.ok(q.eaten);
+}
+{
+  let previous=0;
+  for(const zone of [7,8,9]) {
+    const g=arena(zone*100+50,zone),q=creature(g,'Kite',g.p.level,8);
+    const origin=q.x;g.field(.1);assert.ok(q.x>origin && !q.z,'walks before being spooked');
+    g.x=q.x-4;g.y=q.y;g.body.length=0;g.populateBody(true);
+    const center=[g,...g.body].reduce((sum,p)=>sum+p.x,0)/(1+g.body.length);
+    let frames=0,bent=false;
+    do {
+      g.field(1/60);frames++;
+      if(Math.abs(q.y-g.y)>.36) bent=true;
+    } while(q.mode!=='land' && frames<90);
+    assert.ok(q.unreachable && q.z>2);assert.equal(bent,zone>7);
+    assert.equal(q.mode,'land');
+    if(zone===9) assert.ok(q.tx<center,'doubles back past the center of the snake');
+    const {tx,ty}=q;
+    g.x=tx;g.y=ty;
+    while(!q.eaten && frames<200) {g.field(1/60);frames++;}
+    assert.ok(q.eaten && frames>previous,'longer flights with predictable landings');
+    previous=frames;
+  }
+  const g=arena(850,8),q=creature(g,'Kite',849,4);
+  for(let i=0;i<24;i++) g.field(1/60);
+  g.x=q.x;g.y=q.y;g.field(.01);assert.ok(!q.eaten && q.unreachable);
+  g.height=q.z;g.field(.01);assert.ok(q.eaten,'midair interception');
 }
 {
   const g=arena(550,5);g.time=4;
@@ -513,12 +608,28 @@ for(let i=1;i<=10;i++) {
   }
 }
 game.grow(24);assert.equal(game.p.level,1000);assert.ok(!game.boss && game.finished);
+{
+  const board=[],run=game.p.run;
+  assert.equal(run.correct,30);assert.equal(run.misses,30);assert.equal(run.counts['+5'],10);
+  run.seconds=452.234;finishRun(game.p,board);
+  assert.equal(board[0].seconds,452.23);assert.equal(board[0].skin,0);assert.equal(board[0].name,'Kid');
+  assert.ok(board[0].date>0);
+  const snapshot=JSON.stringify(run);
+  game.pickup({type:'+5'});finishRun(game.p,board);
+  assert.equal(JSON.stringify(run),snapshot,'free roam cannot change the finish');
+  const fast=freshRun(game.p,10);fast.wins=10;fast.run.seconds=425;finishRun(fast,board);
+  assert.deepEqual(board.map(row=>row.skin),[10,0]);
+  const legacy={...fast,run:undefined,started:true};
+  new Adventure(legacy,track);finishRun(legacy,board);
+  assert.equal(board.length,2,'incomplete times cannot win');
+}
 assert.throws(()=>freshRun(newPlayer('Kid','fox'),1),/Locked/);
 const replay=freshRun(game.p,10);
 assert.equal(skins[replay.skin][0],'Black Dragon');
 assert.equal(replay.best,1000);assert.equal(replay.level,1);assert.equal(replay.wins,0);
 assert.equal(replay.unlocked,10);assert.equal(replay.name,game.p.name);assert.equal(replay.icon,game.p.icon);
 assert.equal(replay.snacks,game.p.snacks);assert.equal(replay.pos,undefined);
+assert.equal(replay.run.seconds,0);assert.deepEqual(Object.keys(replay.run.counts),[]);
 const restarted=new Adventure(JSON.parse(JSON.stringify(replay)),track);
 assert.equal(restarted.p.skin,10);assert.equal(restarted.stage,0);assert.equal(restarted.holes.length,0);
 console.log('Passed: comparisons, growth, powers, hazards, cuts, recovery, saved battles, ten boss rewards, gates and cap.');

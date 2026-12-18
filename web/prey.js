@@ -14,14 +14,14 @@ function preyAngle(a) { return Math.atan2(Math.sin(a),Math.cos(a)); }
 
 // Choose the lane before showing a destination. At an inside corner both
 // ends must share a safe half-plane, not just be legal points on the map.
-function preyLane(q,a,len) {
+function preyLane(q,a,len,fromX=q.x,fromY=q.y) {
   for(let i=0;i<4;i++) {
-    const b=a+(i===3?Math.PI:escapeTurns[i]),x=q.x+len*Math.cos(b),y=q.y+len*Math.sin(b);
+    const b=a+(i===3?Math.PI:escapeTurns[i]),x=fromX+len*Math.cos(b),y=fromY+len*Math.sin(b);
     if(!habitatContains(q,x,y)) continue;
     if(q.zone) {
       const edge=rims[q.zone-1]+q.r;
-      if(!(q.x>=edge && x>=edge || q.x<=-edge && x<=-edge ||
-           q.y>=edge && y>=edge || q.y<=-edge && y<=-edge)) continue;
+      if(!(fromX>=edge && x>=edge || fromX<=-edge && x<=-edge ||
+           fromY>=edge && y>=edge || fromY<=-edge && y<=-edge)) continue;
     }
     return b;
   }
@@ -78,6 +78,21 @@ function inSlipstream(g,q) {
   }
   return false;
 }
+// Courses are relative to the speed pad; the same gates draw the chevrons.
+const boltTracks=[[[9,0]],[[2,0],[4,2.35],[9,2.35]],[[2,0],[4,2],[7,-2],[10,-2]]];
+function runBolt(g,q,d,dt) {
+  const track=boltTracks[q.rank-1];
+  if(d<4.6 && q.gate<track.length) q.running=true;
+  else if(d>6.5) {q.running=false;q.gate=0;}
+  if(!q.running) {
+    if(!q.gate && preyToward(q,q.homeX,q.homeY,dt*2.7)) q.a=q.pad.a;
+    return;
+  }
+  const [along,side]=track[q.gate],u=Math.cos(q.pad.a),v=Math.sin(q.pad.a);
+  if(preyToward(q,q.homeX+u*along-v*side,q.homeY+v*along+u*side,dt*g.pace*1.13)) {
+    if(++q.gate===track.length) q.running=false;
+  }
+}
 function paceBird(g,q,d,dt,speed) {
   q.signal=0;q.drafting=false;
   if(q.tired>0) {q.tired=Math.max(0,q.tired-dt);return;}
@@ -97,37 +112,79 @@ function paceBird(g,q,d,dt,speed) {
   }
   let bend=0;
   if(q.rank>1) {
-    const second=q.rank>=3 && q.effort>=1.85,side=second?-q.flip:q.flip;
-    const u=q.effort-(second?2.38:.82);
-    if(q.rank>=4 && u>=-.53 && u<.3) q.signal=side;
-    if(u>0 && u<1) bend=side*.56*Math.sin(Math.PI*u);
+    const triple=q.rank>=4;
+    const leg=triple?Math.min(2,Math.floor(q.effort/1.14)):q.rank===3 && q.effort>=1.85?1:0;
+    const side=leg===1?-q.flip:q.flip;
+    const u=triple?(q.effort-leg*1.14-.42)/.72:q.effort-(leg?2.38:.82);
+    if(triple && u<.32) q.signal=side;
+    if(u>0 && u<1) bend=side*(triple?.81:.56)*Math.sin(Math.PI*u);
   }
   preyWalk(q,away+bend,dt*speed);
 }
 function steerBeetle(q,dt) {
-  if(!q.mode || q.age>=1.68) {
+  if(!q.mode || q.age>=1.68-.16*(q.rank-1)) {
     preyMode(q,'point');q.flip=-q.flip;
     const bend=q.rank===1?0:q.rank===2?.69:1.24;
     const a=preyRoam(q,q.a+q.flip*bend,3.2);
-    const lane=preyLane(q,a,2);
+    const lane=preyLane(q,a,2.2);
     q.signal=preyAngle((lane===null?a:lane)-q.a);
   }
   if(q.age<.56) return;
   if(q.mode==='point') {q.a+=q.signal;q.signal=0;q.mode='scurry';}
-  preyWalk(q,q.a,dt*(1.1+.18*q.rank));
+  preyWalk(q,q.a,dt*(q.age<.9?3.5+.5*q.rank:.57));
 }
-function driftPrey(g,q,dt) {
-  const t=g.time+q.phase;
-  if(q.art==='Glowbug') {
-    const bend=Math.sin(t*(q.rank===3?2.25:1.65))*(q.rank===1?1.1:2.1);
-    q.z=.24+.14*Math.sin(t*4);
-    preyWalk(q,preyRoam(q,q.a+dt*bend,4),dt*(1.12+.26*q.rank));
-    preyTrack(q,.28);
-  } else {
-    const gust=.5+.5*Math.sin(t*(1+.28*q.rank));
-    q.z=.09+.31*gust;
-    const wind=q.phase+1.6*Math.sin(t*(.48+.14*q.rank));
-    preyWalk(q,preyRoam(q,wind,5),dt*(.5+gust*(1+.46*q.rank)));
+// A shared polyline per rank. Travel by distance, not by angle: the bug
+// doesn't slow to a crawl on a tight bend or race through the crossing.
+const glowTracks=[1,2,3,4].map(rank=>{
+  const points=[],rx=rank===1?4.1:rank===2?5:6,ry=2.4;
+  const steps=rank===4?72:96;
+  for(let i=0;i<steps;i++) {
+    const t=i/steps,a=t*tau;
+    const x=rx*(rank===4?2*t-1:Math.sin(a));
+    const y=ry*(rank===1?Math.cos(a):Math.sin(a*(rank===2?2:rank===3?4:3)));
+    points.push({x,y});
+  }
+  if(rank===4) points.push({x:rx,y:0}); // straight return to the first gate
+  return {rx,ry,points,speed:5.1+rank*1.05};
+});
+function glowFlight(g,q,dt) {
+  const track=glowTracks[q.rank-1],points=track.points;
+  if(!q.mode) {
+    preyHub(q,track.rx,track.ry);
+    q.gate=Math.floor(q.phase/tau*points.length);
+    preyMode(q,'enter');
+  }
+  let left=dt*track.speed;
+  while(left>0) {
+    const point=points[q.gate],x=q.hubX+point.x,y=q.hubY+point.y;
+    const dx=x-q.x,dy=y-q.y,d=Math.hypot(dx,dy);
+    if(q.mode==='enter') {
+      if(!preyToward(q,x,y,left)) break;
+      preyMode(q,'loop');
+    } else if(d>left) {
+      q.a=Math.atan2(dy,dx);q.x+=dx*left/d;q.y+=dy*left/d;
+      break;
+    } else { q.x=x;q.y=y; }
+    left-=d;
+    q.gate=(q.gate+1)%points.length;
+  }
+  q.z=.24+.14*Math.sin((g.time+q.phase)*4);
+  preyTrack(q,.34);
+}
+function puffGust(q,dt) {
+  if(!q.mode || q.age>1.8-q.rank*.12) {
+    if(!q.mode) q.gust=0;
+    const turn=q.rank===4?q.gust*Math.PI/2:q.rank===3?(q.gust%2?1:-1)*1.1:0;
+    q.gust=(q.gust+1)%4;
+    q.a=preyRoam(q,q.phase+turn,4);
+    preyMode(q,'calm');
+  }
+  const u=(q.age-.44)/(1.36-q.rank*.12);
+  const gust=Math.max(0,Math.sin(Math.PI*u));
+  q.z=.09+.4*gust;
+  if(u>0) {
+    q.mode='gust';
+    preyWalk(q,q.a,dt*gust*(2.5+q.rank*.74));
   }
 }
 
@@ -143,7 +200,15 @@ function markedJump(g,q,d,dt) {
     if(d>(cricket?8.6:5.5)) return;
     q.second=false;q.jumps=q.rank===(cricket?2:3)?2:1;
     const away=Math.atan2(q.y-g.y,q.x-g.x),side=cricket?.74:q.rank>1?1.19:.22;
-    preyMark(q,away+q.flip*side,cricket?3.65:2.65);
+    preyMark(q,away+q.flip*side,cricket?(q.jumps===2?2.1:3.65):2.65);
+    if(q.jumps===2) {
+      const len=cricket?4.3:3.1;
+      const lane=preyLane(q,away-q.flip*(cricket?.98:1.37),len,q.tx,q.ty);
+      if(lane===null) q.jumps=1;
+      else {
+        q.nextX=q.tx+len*Math.cos(lane);q.nextY=q.ty+len*Math.sin(lane);
+      }
+    }
     preyMode(q,cricket?'pulse':'crouch');
   }
   if(q.mode==='pulse') {
@@ -159,7 +224,7 @@ function markedJump(g,q,d,dt) {
   if(u<1) return;
   if(--q.jumps) {
     q.second=true;
-    preyMark(q,g.angle-q.flip*(cricket?.65:.85),cricket?3.5:2.35);
+    q.a=Math.atan2(q.nextY-q.ty,q.nextX-q.tx);q.tx=q.nextX;q.ty=q.nextY;
     preyMode(q,'crouch');
   } else preyMode(q,'rest');
 }
@@ -174,8 +239,9 @@ function bubbleSwim(g,q,d,dt) {
   q.hidden=q.unreachable=true;
   if(!q.mode || q.mode==='breathe') {
     if(!q.mode && d<=8.7) preyMode(q,'breathe');
-    const turn=q.rank===4?q.flip*1.65:.48*Math.sin(g.time+q.phase);
-    preyWalk(q,preyRoam(q,q.a+dt*turn,3.8),dt*(.85+.16*q.rank));
+    const hook=q.rank>=3 && q.age>=.52 && q.mode==='breathe';
+    const turn=hook?q.flip*(q.rank===4?4.1:2.25):.48*Math.sin(g.time+q.phase);
+    preyWalk(q,preyRoam(q,q.a+dt*turn,3.8),dt*(hook?3.1:.85+.16*q.rank));
     preyTrack(q,.29);
     if(!q.mode || q.age<(q.rank>=3?1.04:.52)) return;
     preyMode(q,'rise');preyMark(q,q.a,q.rank===1?0:1.48);
@@ -184,25 +250,47 @@ function bubbleSwim(g,q,d,dt) {
   q.hidden=q.unreachable=false;q.trailSize=0;preyMode(q,'surface');
 }
 function peekMouse(g,q,d,dt) {
-  if(!q.mode && d>8.8) return;
-  const toMouse=Math.atan2(q.y-g.y,q.x-g.x);
-  if(!q.mode || q.mode==='hide') {
-    q.hidden=q.unreachable=true;q.a=toMouse+Math.PI;
-    if(Math.cos(toMouse-g.angle)>.59) {q.mode='hide';return;}
+  if(q.mode==='rest') {
+    if(q.age<3.8) return;
+    preyMode(q,'');
+  }
+  if(!q.mode) {
+    if(d>8.8) return;
+    q.hops=q.rank===1?0:q.rank;
+    q.waitForApproach=false;
+    preyMode(q,'hide');
+  }
+  if(q.mode==='hide') {
+    q.hidden=q.unreachable=true;
+    q.a=Math.atan2(g.y-q.y,g.x-q.x);
+    const approaching=Math.cos(q.a-g.angle)<-.59;
+    if(d<5.8 && approaching) q.waitForApproach=false;
+    if(d>8.8 || approaching || q.waitForApproach || q.rank>1 && q.age<.18) return;
     q.hidden=false;preyMode(q,'ears');
+    if(q.hops) {
+      // First leap away, then circle the burrow instead of bouncing back
+      // and forth between the same two holes or fleeing across the map.
+      const a=q.hops===q.rank?q.a+Math.PI+q.flip*.72:
+        Math.atan2(q.y-q.homeY,q.x-q.homeX)+q.flip*1.96;
+      preyMark(q,a,4+q.rank*.42);
+    }
   }
   if(q.mode==='ears') {
     if(q.age<.52) return;
     q.unreachable=false;preyMode(q,'out');
-    if(q.rank>1) preyMark(q,preyRoam(q,g.angle+q.flip*.68,2.4),3.9);
   }
   if(q.mode==='out') {
-    if(q.age<(q.rank===1?3.4:q.rank===2?1.65:1.04)) return;
-    preyMode(q,q.rank===1?'hide':'run');
-    if(q.mode==='hide') q.hidden=q.unreachable=true;
+    if(q.age<(q.rank===1?3.4:q.rank===2?.32:.19) || q.hops && d>5.8) return;
+    if(!q.hops) {preyMode(q,'hide');q.hidden=q.unreachable=true;return;}
+    q.fromX=q.x;q.fromY=q.y;preyMode(q,'leap');
   }
-  if(q.mode==='run' && preyToward(q,q.tx,q.ty,dt*3.65)) preyMode(q,'hole');
-  if(q.mode==='hole' && q.age>.72) preyMode(q,'hide');
+  if(q.mode==='leap') {
+    const u=preyFlight(q,dt,q.rank===2?.44:.32);
+    q.z=4.4*u*(1-u);q.unreachable=q.z>.72;
+    if(u<1) return;
+    if(--q.hops) {preyMode(q,'hide');q.waitForApproach=q.hidden=q.unreachable=true;}
+    else preyMode(q,'rest');
+  }
 }
 
 // First get abreast. Reflection then preserves the midpoint on a fixed
@@ -211,13 +299,18 @@ function mirrorMink(g,q,d,dt,speed) {
   if(d>9.4 || !q.mode && d>7.6) {q.mode='';return;}
   if(!q.mode) {
     q.flip=(q.y-g.y)*Math.cos(g.angle)>(q.x-g.x)*Math.sin(g.angle)?1:-1;
-    q.switched=false;preyMode(q,'pair');
+    q.switched=false;q.lag=0;preyMode(q,'pair');
   }
   if(q.mode==='mirror') {
     if(q.rank===3 && !q.switched && (d<3.35 || q.age>=1.5)) {
       q.switched=true;q.flip=-q.flip;preyMode(q,'cross');
     } else {
-      preyWalk(q,2*q.seam-g.angle,dt*speed);
+      if(q.rank>1 && Math.abs(preyAngle(g.angle-q.heading))>.32 && q.lag<=0) {
+        q.lag=q.rank===2?.28:.19;
+      }
+      if(q.lag>0) q.lag-=dt;
+      if(q.lag<=0) q.heading=g.angle;
+      preyWalk(q,2*q.seam-q.heading,dt*speed);
       return;
     }
   }
@@ -225,34 +318,41 @@ function mirrorMink(g,q,d,dt,speed) {
     preyToward(q,g.x+4.2*Math.cos(g.angle),g.y+4.2*Math.sin(g.angle),dt*(speed+6.5));
     return;
   }
-  q.seam=g.angle+(q.rank>1?q.flip*.31:0);
+  q.heading=g.angle;q.seam=g.angle+(q.rank>1?q.flip*.31:0);
   const x=g.x-q.flip*4.1*Math.sin(q.seam),y=g.y+q.flip*4.1*Math.cos(q.seam);
   if(!habitatContains(q,x,y)) {q.flip=-q.flip;return;}
   if(preyToward(q,x,y,dt*(speed+6.5))) preyMode(q,'mirror');
 }
+// Leave clearance for the entire circuit, even at a habitat corner.
+function preyHub(q,rx,ry) {
+  const outer=rims[q.zone]-q.r;
+  q.hubX=clamp(q.homeX,rx-outer,outer-rx);
+  q.hubY=clamp(q.homeY,ry-outer,outer-ry);
+  if(q.zone) {
+    const inner=rims[q.zone-1]+q.r;
+    if(Math.abs(q.hubX)<inner+rx && Math.abs(q.hubY)<inner+ry) {
+      if(Math.abs(q.hubX)>Math.abs(q.hubY)) q.hubX=Math.sign(q.hubX)*(inner+rx);
+      else q.hubY=Math.sign(q.hubY)*(inner+ry);
+    }
+  }
+}
 function flowerSpinner(q,dt) {
   if(!q.mode) {
     q.rx=q.rank===1?2.44:2.87;q.ry=q.rank===1?q.rx:1.85;
-    // Leave clearance for the entire orbit, even at a habitat corner.
-    const outer=rims[q.zone]-q.r;
-    q.hubX=clamp(q.homeX,q.rx-outer,outer-q.rx);
-    q.hubY=clamp(q.homeY,q.ry-outer,outer-q.ry);
-    if(q.zone) {
-      const inner=rims[q.zone-1]+q.r;
-      if(Math.abs(q.hubX)<inner+q.rx && Math.abs(q.hubY)<inner+q.ry) {
-        if(Math.abs(q.hubX)>Math.abs(q.hubY)) q.hubX=Math.sign(q.hubX)*(inner+q.rx);
-        else q.hubY=Math.sign(q.hubY)*(inner+q.ry);
-      }
-    }
+    preyHub(q,q.rx,q.ry);
     q.orbit=q.phase;preyMode(q,'enter');
   }
   if(q.mode==='orbit') {
-    if(q.rank===3 && q.age>=2.45) {q.flip=-q.flip;q.age=0;}
-    q.signal=q.rank===3 && q.age>1.73?-q.flip:0;
-    q.orbit+=q.flip*dt*(q.signal?.55:1.19);
+    if(q.rank===3 && q.age>=2.45) {
+      q.flip=-q.flip;q.orbit+=Math.PI;q.signal=0;preyMode(q,'sling');
+    } else {
+      q.signal=q.rank===3 && q.age>1.73?-q.flip:0;
+      const end=Math.cos(q.orbit);
+      q.orbit+=q.flip*dt*(q.signal?.55:.74+(q.rank===1?.61:1.65)*end*end);
+    }
   }
   const x=q.hubX+q.rx*Math.cos(q.orbit),y=q.hubY+q.ry*Math.sin(q.orbit);
-  if(preyToward(q,x,y,dt*4.1) && q.mode==='enter') preyMode(q,'orbit');
+  if(preyToward(q,x,y,dt*(q.mode==='sling'?9:5.8)) && q.mode!=='orbit') preyMode(q,'orbit');
 }
 function hitchRide(g,q,d,dt,speed) {
   if(q.mode==='spill') {
@@ -271,7 +371,10 @@ function hitchRide(g,q,d,dt,speed) {
     q.flip=(q.y-g.y)*u>(q.x-g.x)*v?1:-1;
     q.heading=g.angle;q.returnTurn=false;preyMode(q,'pace');
   }
-  const side=q.flip*(g.radius+q.r+.5),x=g.x-u*.62-v*side,y=g.y-v*.62+u*side;
+  const turn=preyAngle(g.angle-q.heading),arc=q.signal?turn*q.signal:Math.abs(turn);
+  const hold=q.rank>=3?.23:0;
+  const lead=q.mode==='ride'?Math.max(0,arc-hold)*2.9+(q.returnTurn?.66:0):0;
+  const side=q.flip*(g.radius+q.r+.5),x=g.x+u*(lead-.62)-v*side,y=g.y+v*(lead-.62)+u*side;
   if(!habitatContains(q,x,y)) {
     q.flip=-q.flip;q.signal=0;preyMode(q,'pace');return;
   }
@@ -283,7 +386,6 @@ function hitchRide(g,q,d,dt,speed) {
     q.heading=g.angle;q.signal=q.rank===1?0:q.flip;preyMode(q,'ride');
   }
   q.x=x;q.y=y;q.a=g.angle;
-  const turn=preyAngle(g.angle-q.heading),arc=q.signal?turn*q.signal:Math.abs(turn);
   if(arc<0) q.heading=g.angle;
   if(arc<(q.rank===4?.48:.62) || q.age<.22) return;
   if(q.rank===4 && !q.returnTurn) {
@@ -291,35 +393,53 @@ function hitchRide(g,q,d,dt,speed) {
   }
   q.signal=0;preyAhead(g,q,speed);preyMode(q,'spill');
 }
-function kiteFlight(g,q,d,dt,speed) {
+function kiteLanding(g,q) {
+  if(q.rank<3) preyMark(q,q.heading,2.8+1.5*q.rank);
+  else {
+    // Lock the flyover once, at the bank. A wide turn can beat it to the
+    // landing, and the marker never chases the player after it appears.
+    let x=g.x,y=g.y;
+    for(const part of g.body) {x+=part.x;y+=part.y;}
+    const dx=x/(g.body.length+1)-q.x,dy=y/(g.body.length+1)-q.y;
+    const a=Math.atan2(dy,dx);
+    let len=Math.hypot(dx,dy)+4;
+    while(len>1 && preyLane(q,a,len)!==a) len-=.5;
+    preyMark(q,a,len);
+  }
+  preyMode(q,'land');
+}
+function kiteFlight(g,q,d,dt) {
   if(q.mode==='rest') {
-    if(q.age<2.45) return;
+    if(q.age<2.6+q.rank*.4) return;
     preyMode(q,'');
   }
-  if(!q.mode) {q.unreachable=true;q.z=2.2;preyMode(q,'glide');}
-  if(q.mode==='glide') {
-    const turn=q.rank===2?1.65*Math.sin(g.time+q.phase):0;
-    preyWalk(q,preyRoam(q,q.a+turn*dt,4.2),dt*1.78);
-    if(d>=g.radius+.74 || g.height<.65) return;
-    q.carry=true;preyMode(q,'land');
-  }
-  // A held glide may outlast an entire landing. Stay in front until the
-  // snake starts to come down so it needn't double back over its own tail.
-  if(q.carry) {
-    if(g.held && (g.air<.34 || g.height>1) && q.age<2.35) {
-      preyToward(q,g.x+2.65*Math.cos(g.angle),g.y+2.65*Math.sin(g.angle),dt*(speed+4));
-      q.z=1.36;return;
+  if(!q.mode) {
+    if(d>4.1+.75*q.rank) {
+      preyWalk(q,preyRoam(q,q.a+dt*Math.sin(g.time+q.phase),3.5),dt*1.16);
+      return;
     }
-    q.carry=false;q.age=0;q.dropHeight=q.z;preyAhead(g,q,speed);
+    q.heading=Math.atan2(q.y-g.y,q.x-g.x);
+    preyMode(q,'glide');
   }
-  q.z=q.dropHeight*(1-preyFlight(q,dt,.56));q.unreachable=q.z>.72;
-  if(!q.z) preyMode(q,'rest');
+  if(q.mode==='glide') {
+    const u=Math.min(1,q.age/(.24+.3*q.rank));
+    const bend=q.rank===1?0:q.rank===2?1.18*Math.sin(tau*u):2.6*u;
+    preyWalk(q,q.heading+q.flip*bend,dt*5.7);
+    q.z=2.1*Math.sin(Math.min(1,q.age/.3)*Math.PI/2);
+    if(u===1) kiteLanding(g,q);
+  } else {
+    const u=preyFlight(q,dt,.56+.37*q.rank);
+    q.z=2.1*(1-u*u);
+    if(u===1) preyMode(q,'rest');
+  }
+  q.unreachable=q.z>.72;
 }
 function movePrey(g,q,d,dt,speed) {
   q.age+=dt;
   switch(q.art) {
     case 'beetle': steerBeetle(q,dt);break;
-    case 'Glowbug': case 'Puff': driftPrey(g,q,dt);break;
+    case 'Glowbug': glowFlight(g,q,dt);break;
+    case 'Puff': puffGust(q,dt);break;
     case 'Runner': paceBird(g,q,d,dt,speed);break;
     case 'Hopper': case 'Chime': markedJump(g,q,d,dt);break;
     case 'Bubble': bubbleSwim(g,q,d,dt);break;
@@ -327,7 +447,7 @@ function movePrey(g,q,d,dt,speed) {
     case 'Mirror': mirrorMink(g,q,d,dt,speed);break;
     case 'Spinner': flowerSpinner(q,dt);break;
     case 'Hitch': hitchRide(g,q,d,dt,speed);break;
-    case 'Kite': kiteFlight(g,q,d,dt,speed);break;
+    case 'Kite': kiteFlight(g,q,d,dt);break;
   }
 }
 
@@ -349,8 +469,8 @@ function preyArrow(m,x,y,a,color) {
     m.box(x-.28*Math.cos(b),y-.28*Math.sin(b),.07,.34,.105,.05,color,b);
   }
 }
-function landingCue(m,q) {
-  m.frame(q.tx,q.ty,.04,q.a);
+function landingCue(m,q,x,y) {
+  m.frame(x,y,.04,q.a);
   if(q.art==='Hopper') {
     m.ell(0,0,0,.92,.55,.067,'#168e50');m.ell(0,0,.065,.81,.46,.048,'#95ec48');
     m.box(-.09,0,.13,.82,.046,.028,'#fff9aa');
@@ -359,8 +479,8 @@ function landingCue(m,q) {
     m.shadow(0,0,1.2,1,.62);m.ell(0,0,0,.79,.69,.05,'#33425c');
     if(q.mode==='pause') {
       for(let s=-1;s<=1;s+=2) m.box(0,s*.19,.1,.37,.091,.045,'#ffe768');
-    } else ring(m,q.tx,q.ty,.079,.83,'#fff28b',12);
-    if(q.mode==='pulse') ring(m,q.x,q.y,.09,q.r*(1.4+.68*q.pulse),'#ffe34b',12);
+    } else ring(m,x,y,.079,.83,'#fff28b',12);
+    if(q.mode==='pulse' && x===q.tx && y===q.ty) ring(m,q.x,q.y,.09,q.r*(1.4+.68*q.pulse),'#ffe34b',12);
   }
 }
 function bubbleCue(m,q) {
@@ -396,7 +516,7 @@ function orbitCue(m,q) {
   }
   m.ell(0,0,.17,.32,.32,.17,'#ffca23');
   if(q.signal) {
-    m.frame(q.x,q.y,.12,q.a+Math.PI);preyArrow(m,2.04,0,0,'#ffba1c');
+    m.frame(q.x,q.y,.12,Math.atan2(q.hubY-q.y,q.hubX-q.x));preyArrow(m,1.68,0,0,'#ffba1c');
   }
 }
 function hitchCue(m,g,q) {
@@ -427,13 +547,38 @@ function preyCues(m,g,q,t) {
         for(let i=0;i<3;i++) m.ell(q.r*1.4+i*.37,0,0,.11,.088,.055,'#fffaba');
       }
       break;
+    case 'Bolt': {
+      if(q.rank===1 || !g.inView(q.homeX,q.homeY) && !q.running) break;
+      const track=boltTracks[q.rank-1];
+      m.frame(q.homeX,q.homeY,.06,q.pad.a);
+      for(let i=0;i<track.length-1;i++) {
+        const [x,y]=track[i],[nx,ny]=track[i+1];
+        preyArrow(m,x,y,Math.atan2(ny-y,nx-x),i===q.gate?'#ffb619':'#ffffd3');
+      }
+      break;
+    }
     case 'Hopper': case 'Chime':
-      if(q.mode && q.mode!=='rest') landingCue(m,q);
+      if(q.mode && q.mode!=='rest') {
+        landingCue(m,q,q.tx,q.ty);
+        if(q.jumps===2) {
+          landingCue(m,q,q.nextX,q.nextY);
+          ring(m,q.nextX,q.nextY,.14,1.1,'#ffbf2b',12);
+        }
+      }
       break;
     case 'Bubble': if(q.hidden) bubbleCue(m,q);break;
+    case 'Glowbug':
+      if(q.mode) {
+        const points=glowTracks[q.rank-1].points;
+        m.frame(q.hubX,q.hubY,.06);
+        for(let i=0;i<points.length;i+=6) m.ell(points[i].x,points[i].y,0,.1,.1,.056,'#eeff99');
+        if(q.rank===4) preyArrow(m,0,0,Math.PI,'#eeff99');
+      }
+      break;
     case 'Peek':
-      if(q.mode && q.mode!=='run') mouseHole(m,q.x,q.y,q.r);
-      if(q.rank>1 && (q.mode==='out' || q.mode==='run')) {
+      if(q.mode==='leap') mouseHole(m,q.fromX,q.fromY,q.r);
+      else if(q.mode) mouseHole(m,q.x,q.y,q.r);
+      if(q.hops && (q.mode==='ears' || q.mode==='out' || q.mode==='leap')) {
         mouseHole(m,q.tx,q.ty,q.r);ring(m,q.tx,q.ty,.12,q.r*1.21,'#ffdf70',12);
       }
       break;
@@ -441,7 +586,8 @@ function preyCues(m,g,q,t) {
     case 'Spinner': if(q.mode) orbitCue(m,q);break;
     case 'Puff':
       m.frame(q.x,q.y,q.z+.25,q.a);
-      for(let s=-1;s<=1;s+=2) m.box(-1.12,s*.38,0,.57+s*.13,.045,.042,'#fffddd');
+      if(q.mode==='calm') preyArrow(m,1.75,0,0,'#fffddd');
+      else for(let s=-1;s<=1;s+=2) m.box(-1.12,s*.38,0,.57+s*.13,.045,.042,'#fffddd');
       break;
     case 'Hitch':
       if(q.mode==='pace' || q.mode==='ride') hitchCue(m,g,q);
@@ -449,7 +595,10 @@ function preyCues(m,g,q,t) {
       break;
     case 'Kite':
       if(q.mode==='glide') featherCue(m,q);
-      if(q.mode==='land' && !q.carry) ring(m,q.tx,q.ty,.09,.94,'#ffcd32',12);
+      if(q.mode==='land') {
+        ring(m,q.tx,q.ty,.09,.94,'#ffcd32',12);
+        m.frame(q.x,q.y,.12,q.a);preyArrow(m,1.6,0,0,'#ffe476');
+      }
       break;
   }
 }

@@ -16,15 +16,20 @@ Scan with your phone or tablet to download the latest APK. No GitHub account nee
 
 ## Play
 
-Open **Sssnake.apk** on your device. If Android asks, allow your browser or file manager to install the app. To update, scan the same code and open the new APK.
+Open **Sssnake.apk** on your device. If Android asks, allow your browser or file manager to install the app. Install over an older copy without uninstalling it to keep your saved games.
+
+From version 1.6, open **Settings → Check for updates** on Android. The game checks GitHub only when asked. Choose **Download** to get a newer release. Sssnake checks the APK’s SHA-256, app identity, version and signing certificate. If Android asks, allow installs from Sssnake, return to the game and confirm the update in the system installer. You can turn that permission off again afterwards. Profiles and scores stay on the device.
 
 - Touch anywhere and drag to steer. Eat numbers equal to or smaller than yours. The gold **+** shows how much you’ll grow. Match a hunter’s number and it turns and flees!
-- Open **How to play** to browse each zone’s wildlife. Try looking away from a shy mouse, riding alongside a gecko or steering straight to freeze a clockwork pangolin.
+- Open **How to play** to browse each zone’s wildlife. Cut across a firefly’s figure eight, tease a mouse out of successive holes, or jump to intercept a gliding squirrel before it doubles back.
+- **2×** and **3×** replace each other. Your next catch reveals the multiplication fact at the top of the screen and reads it aloud when sound effects are on.
 - Watch for the marked attack path. Only one foe can attack at once. A well-timed turn, jump or sprint can save you.
 - Ride a speed pad to catch a golden bunny. Collect treasure on spike pads while the spikes are down. Hold **Jump** to glide.
 - Keep chasing blue Pace birds. They match your speed, even during a sprint, until they tire out and stop to catch their breath.
 - Boss questions appear in large type. Turn on **Sound effects** to hear the questions and a short cheer for each correct answer, in English or Hebrew. No device speech engine or voice download is needed.
-- Defeat a boss to unlock its skin. Choose **New game** on your profile to start at level 1 with an unlocked skin. Your records and collection carry over.
+- The original boss music builds across ten battles. Beat a boss to unlock its skin, then follow the gold arrow to break through the nearest wall.
+- Beat the Black Dragon to see your time and every type of catch, then keep exploring or go home. Tap the trophy to see this device’s 20 fastest adventures. Only active play counts. Adventures started before version 1.6 have incomplete times and aren’t ranked.
+- Choose **New game** on your profile to start at level 1 with an unlocked skin. Your records and collection carry over.
 
 ## Run locally
 

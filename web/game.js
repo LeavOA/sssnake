@@ -50,15 +50,15 @@ const wildlife={
   Hopper:{first:0,kind:2,values:[5,6,8]},
   Runner:{first:0,kind:2,values:[10,11,12,12,12]},
   Bubble:{first:1,kind:2,values:[5,7,9,11]},
-  Glowbug:{first:3,kind:1,values:[3,4,5]},
+  Glowbug:{first:3,kind:1,values:[4,6,8,10]},
   Peek:{first:3,kind:2,values:[7,9,11]},
   Mirror:{first:4,kind:2,values:[8,10,12]},
   Spinner:{first:5,kind:2,values:[6,8,11]},
   Puff:{first:6,kind:1,values:[3,4,4,5]},
   Hitch:{first:6,kind:2,values:[8,10,11,12]},
   Chime:{first:7,kind:2,values:[8,12]},
-  Kite:{first:8,kind:2,values:[9,12]},
-  Bolt:{first:0,kind:2,values:[12]},
+  Kite:{first:7,kind:2,values:[7,9,12]},
+  Bolt:{first:0,kind:2,values:[12,12,12]},
   snake:{first:0,kind:3,values:[9,10,11,12]},
   Ram:{first:0,kind:3,values:[8,10]},
   Crab:{first:0,kind:3,values:[8,9,11]},
@@ -71,7 +71,7 @@ const wildlife={
   Ripple:{first:8,kind:3,values:[11,12]}
 };
 function rankOf(id,zone) {
-  if(id==='Bolt') return 1;
+  if(id==='Bolt') return zone<3?1:zone<6?2:3;
   if(id==='Runner' && zone>=4) return zone===9?5:0;
   const f=wildlife[id],rank=zone-f.first+1;
   return rank>=1 && rank<=f.values.length?rank:0;
@@ -106,14 +106,27 @@ const opening={
   '-3,1':'Magnet','1,-3':'×2','2,0':'Shield','2,-1':'Ram','2,1':'Spikes','0,2':'Crab'
 };
 const perks=['','Sprint recharges faster','Glide farther','Bigger magnet range','Longer shields','Sprint farther','Jump recharges faster','Longer magnet power','Extra recovery time','Stronger suction','Free roam at level 1000'];
+function runStats(partial=false) {
+  return {seconds:0,counts:{},correct:0,misses:0,rescued:0,date:0,partial};
+}
 function newPlayer(name, icon) {
-  return {name,icon,level:1,best:1,wins:0,unlocked:0,skin:0,snacks:0,rescued:0,exit:false,stars:0,multi:1,started:false};
+  return {name,icon,id:Date.now(),run:runStats(),level:1,best:1,wins:0,unlocked:0,skin:0,snacks:0,rescued:0,exit:false,stars:0,multi:1,started:false};
+}
+function finishRun(p,board) {
+  const run=p.run;
+  if(run.date || p.wins!==10) return;
+  run.date=Date.now();
+  run.seconds=Math.round(run.seconds*100)/100;
+  if(run.partial) return;
+  board.push({id:p.id,name:p.name,icon:p.icon,skin:p.skin,seconds:run.seconds,date:run.date});
+  board.sort((a,b)=>a.seconds-b.seconds || a.date-b.date);
+  if(board.length>20) board.length=20;
 }
 function freshRun(p,skin) {
   if(!Number.isInteger(skin) || skin<0 || skin>p.unlocked) throw new RangeError('Locked skin');
   const next=newPlayer(p.name,p.icon);
   next.best=p.best;next.unlocked=p.unlocked;next.snacks=p.snacks;next.rescued=p.rescued;
-  next.skin=skin;
+  next.id=p.id;next.skin=skin;
   return next;
 }
 function question(stage,round) {
@@ -133,6 +146,7 @@ function spike(time) { const t=time%5; return clamp(Math.min((t-3.25)*5,(5-t)*3)
 class Adventure {
   constructor(player, event) {
     this.p=player; this.event=event; this.time=0;
+    if(!player.run) player.run=runStats(!!player.started);
     this.level=player.level; this.effects={}; this.particles=[]; this.coins=[];
     this.dashTime=this.dashWait=this.air=this.jumpWait=this.height=this.hurt=this.flash=0;
     this.held=false;this.tailGrace=0;
@@ -254,7 +268,7 @@ class Adventure {
       q.n=seen;q.r=sizeAt(seen,q.kind);q.scouted=true;q.stronger=seen>this.p.level;
     } else this.number(q);
     if(q.kind===3) resetFoe(q);
-    else if(q.art==='Bolt') {q.a=q.pad.a;q.running=false;}
+    else if(q.art==='Bolt') {q.a=q.pad.a;q.running=false;q.gate=0;}
     else if(q.kind) resetPrey(q);
     q.list.push(q);
   }
@@ -288,12 +302,12 @@ class Adventure {
     if(this.jumpWait>0) return;
     this.air=.001; this.held=true; this.jumpWait=this.p.wins>=6?3:4; this.event('jump');
   }
-  grow(value, label) {
+  grow(value) {
     const p=this.p, before=p.level;
     p.level=Math.min(this.target,p.level+value); p.best=Math.max(p.best,p.level);
     this.flash=.68;
     if(this.hunter && this.hunter.n<=p.level) this.endHunt();
-    this.event('eat',before+value>this.target ? (this.finished?tr('1000 MAX'):tr('Level')+' '+p.level) : mathText(label || '+'+value));
+    this.event('eat',before+value>this.target ? (this.finished?tr('1000 MAX'):tr('Level')+' '+p.level) : mathText('+'+value));
     if(p.level===this.target && !this.finished) { this.startBoss(); this.event('boss',tr(skins[this.stage+1][0])+'!'); }
   }
   // Measure from the actual pickup boundary, not the item's center. A large
@@ -311,24 +325,32 @@ class Adventure {
     if(age<.22) return (age-.22)/.6;
     return this.gape;
   }
+  count(type) {
+    if(this.finished) return;
+    const counts=this.p.run.counts;
+    counts[type]=(counts[type]||0)+1;
+  }
   eat(i) {
     const q=this.food[i], p=this.p;
     this.burst(q,'#fff499'); this.food.splice(i,1); p.snacks++;
+    this.count(q.type);
     this.consume(q);
     delete p.sightings[q.key];
     recordBite(this,q.x,q.y);
     const value=this.biteValue(q),m=p.multi;
     p.multi=1;
-    this.grow(value*m,m>1?value+' × '+m+' = +'+value*m:null);
+    this.grow(value*m);
+    if(m>1) this.event('product',m,value);
   }
   pickup(q) {
     const t=q.type;
     this.burst(q,'#7bffff');
+    this.count(t);
     if(t==='Treasure') { this.grow(10);return; }
     if(t==='+5') { this.grow(5); return; }
     if(t[0]==='×') {
-      this.p.multi=Math.max(+t[1],this.p.multi);
-      this.event('power',tr('Next bite')+' '+mathText('×'+this.p.multi));
+      this.p.multi=+t[1];
+      this.event('power');
     } else {
       const extended=(t==='Shield' && this.p.wins>=4) || (t==='Magnet' && this.p.wins>=7);
       this.effects[t]=duration[t]+(extended?3:0); this.event('power',tr(t)+'!');
@@ -393,9 +415,10 @@ class Adventure {
       const d=distance(q,this);
       if(d>=1.36) {this.anticipate(q,d,1.36);continue;}
       if(q.n!==this.challenge.answer) {
-        q.wrong=true; this.event('miss','Try the other one!'); return;
+        p.run.misses++;q.wrong=true; this.event('miss','Try the other one!'); return;
       }
       this.lastBite=this.time;
+      p.run.correct++;
       p.stars++; this.burst(q,'#fff245',25); this.burst(b,'#ffca2c',18);
       if(p.stars<3) { this.round(); this.event('star'); return; }
       p.stars=0; p.wins++; this.boss=null; p.exit=!this.finished; this.hurt=2;
@@ -404,23 +427,6 @@ class Adventure {
       p.unlocked=Math.max(p.unlocked,p.wins);
       this.checkpoint();
       this.event('win',p.wins); return;
-    }
-  }
-  runBolt(q,d,dt) {
-    const home=Math.hypot(q.x-q.homeX,q.y-q.homeY);
-    // Separate start and stop distances prevent rapid about-faces at the
-    // edge of the chase. Rest at the end of the course until the player passes.
-    if(d<4.6) q.running=true;
-    else if(d>6.5) q.running=false;
-    if(q.running) {
-      if(home>9) return;
-      q.a=Math.atan2(q.y-this.y,q.x-this.x);
-    } else if(home>.08) q.a=Math.atan2(q.homeY-q.y,q.homeX-q.x);
-    else { q.a=q.pad.a;return; }
-    const step=dt*(q.running?this.pace*1.13:2.7);
-    const x=q.x+step*Math.cos(q.a),y=q.y+step*Math.sin(q.a);
-    if(region(x,y)===q.zone && Math.max(Math.abs(x),Math.abs(y))<=rims[q.zone]-1) {
-      q.x=x;q.y=y;
     }
   }
   endHunt() { endHunt(this); }
@@ -486,7 +492,10 @@ class Adventure {
         q.scouted=true;q.stronger=q.n>p.level;
         if(q.kind && q.key) p.sightings[q.key]=q.n;
       }
-      if(d2>225 && q!==this.hunter) continue;
+      // Finish a committed flight even if the snake turns away. A circuit
+      // must not freeze at its far edge while its near edge is in reach.
+      if(d2>225 && q!==this.hunter && !(q.art==='Glowbug' && d2<27*27) &&
+         !(q.art==='Kite' && (q.mode==='glide'||q.mode==='land'))) continue;
       const safe=q.n<=p.level,d=Math.sqrt(d2);
       if(q.kind===3 && safe && q.stronger) {
         if(this.hunter===q) this.endHunt();
@@ -498,11 +507,12 @@ class Adventure {
       else if(safe && this.effects.Magnet && !q.hidden && !q.unreachable && d<this.magnetRange && d>.2) {
         const pull=Math.min(1,dt*(p.wins>=9?12:8)/d);
         q.x-=dx*pull;q.y-=dy*pull;
-      } else if(q.art==='Bolt') this.runBolt(q,d,dt);
+      } else if(q.art==='Bolt') runBolt(this,q,d,dt);
       else if(safe && q.kind===3) this.flee(q,d,dt);
       else if(q.kind) movePrey(this,q,d,dt,speed);
       q.stronger=!safe;
-      if(q.hidden || q.unreachable || this.height>=.9) continue;
+      const glideCatch=q.art==='Kite' && q.unreachable && Math.abs(this.height-q.z)<.65;
+      if(q.hidden || !glideCatch && (q.unreachable || this.height>=.9)) continue;
       // Use the final position: a landing, launch or magnet can move the target.
       const reach=r*.78+q.r*.72,after=distance(q,this);
       if(after<reach) {
@@ -516,7 +526,8 @@ class Adventure {
       const d=distance(q,this);
       if(d<r+.46) {
         this.lastBite=this.time;
-        this.coins.splice(i,1); p.rescued+=q.value; this.grow(q.value); if(this.boss) return;
+        this.coins.splice(i,1); p.rescued+=q.value;p.run.rescued+=q.value;
+        this.grow(q.value); if(this.boss) return;
       } else if(q.life<=0) this.coins.splice(i,1);
       else {
         this.anticipate(q,d,r+.46);

@@ -86,7 +86,7 @@ function bubbleSkipper(m,q,t) {
 
 function lanternBug(m,q,t) {
   const rank=q.rank,z=.87+.083*Math.sin(t*5),glow=.635+.069*Math.sin(8*t);
-  const dark='#39275c',lamp=rank===3?'#7aff97':'#fff139';
+  const dark='#39275c',lamp=rank===4?'#78faff':rank===3?'#7aff97':'#fff139';
   m.ell(-.726,0,z,.817,glow,glow,lamp);
   m.ell(-1.034,-.235,z+.53,.293,.175,.091,'#ffffe2',.22,.42);
   m.ell(-.196,0,z,.376,.654,.648,dark);
@@ -98,15 +98,16 @@ function lanternBug(m,q,t) {
     m.ell(.896,.352*s,z+.422,.227,.242,.232,'#fffae4');
     toyEye(m,1.021,.416*s,z+.509,s,.155);
     m.ell(.841,.567*s,z+.159,.081,.134,.079,'#ff88b2',s*.91);
-    const tip=rank===3?.742:.459;
+    const tip=rank>=3?.742:.459;
     m.rod(.457,.256*s,z+.588,.559,tip*s,z+1.022,.043,dark);
-    m.ell(.559,tip*s,z+1.022,.124,.124,rank===3?.234:.124,lamp,s*1.57,-.69);
+    m.ell(.559,tip*s,z+1.022,.124,.124,rank>=3?.234:.124,lamp,s*1.57,-.69);
+    if(rank===4) m.ell(-.979,.56*s,z+.32,.23,.15,.16,'#fff8a1');
     m.ell(.115,.395*s,z-.51,.147,.14,.188,dark);
   }
 }
 
 function mouseModel(m,q,t) {
-  const rank=q.rank,ears=q.mode==='ears',run=q.mode==='run',step=run?.24*Math.sin(t*18):0;
+  const rank=q.rank,ears=q.mode==='ears',step=q.mode==='leap'?.25*Math.sin(t*18):0;
   const fur=rank===3?'#ac6fbc':'#be778e',inner='#ffafac';
   const rise=ears?Math.min(1,q.age/.52):1;
   const z=ears?.09+rise*.641:1.468+.055*Math.sin(t*6),r=(.422+.05*rank)*(.6+.4*rise);
@@ -258,8 +259,8 @@ function chimeCricket(m,q,t) {
 }
 
 function kiteSquirrel(m,q,t) {
-  const open=q.mode==='rest'?0:q.mode==='land'?.43:1;
-  const fur='#d96b30',cream='#ffeaba',dark='#823e35',h=.768+.056*Math.sin(4*t);
+  const open=Math.min(1,q.z/1.2),step=q.mode?0:.17*Math.sin(13*t);
+  const fur=q.rank===3?'#bd4538':'#d96b30',cream='#ffeaba',dark='#823e35',h=.768+.056*Math.sin(4*t);
   const y=.469+.813*open,z=.205+.525*open;
   m.ell(-.322,0,h-.145,.786,.561,.522,fur);
   m.ell(-1.041,0,h+.119,.674,.367,.398,dark,0,-.801);
@@ -272,10 +273,11 @@ function kiteSquirrel(m,q,t) {
     // The sail stretches between the wrists and ankles, then folds to land.
     m.ell(-.197,s*(y*.59),z+.181,.83,.341+.33*open,.156,dark,0,.09);
     m.ell(-.197,s*(y*.54),z+.226,.69,.333+.27*open,.152,'#ffa941',0,.09);
-    m.ell(.388,s*y,z+.071,.352,.17,.155,fur,s*1.064,.172);
-    m.ell(-.776,s*(y-.068),z,.306,.173,.153,fur,-s*1.02,-.13);
+    m.ell(.388+s*step,s*y,z+.071,.352,.17,.155,fur,s*1.064,.172);
+    m.ell(-.776-s*step,s*(y-.068),z,.306,.173,.153,fur,-s*1.02,-.13);
     m.ell(.193,.502*s,h+.643,.208,.197,.313,dark,s*.34,.422);
-    if(q.rank===2) m.ell(.051,.605*s,h+.88,.395,.131,.128,fur,s*2.562,.625);
+    if(q.rank>=2) m.ell(.051,.605*s,h+.88,.395,.131,.128,fur,s*2.562,.625);
+    if(q.rank===3) m.ell(-.038,.68*s,h+.992,.265,.098,.103,cream,s*2.562,.625);
     m.ell(.906,.444*s,h+.398,.211,.283,.265,cream,s*.675,.358);
     toyEye(m,1.031,.536*s,h+.47,s,.183);
     m.ell(.879,.601*s,h+.178,.087,.14,.088,'#fa856b',s*.81);

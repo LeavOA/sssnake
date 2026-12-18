@@ -7,11 +7,13 @@
   <title>Sssnake</title>
   <link rel="icon" href="art/mascot.svg">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="finale.css">
 </head>
 <body>
   <main id="home">
     <button class="round corner left" id="sound" aria-label="Sound"></button>
     <button class="round corner right" id="settings" aria-label="Settings"></button>
+    <button class="round corner right" id="leaders"><img src="art/trophy.png" alt=""></button>
     <div class="brand" role="img" aria-label="Sssnake"><img src="art/mascot.svg" class="mascot" alt=""><img class="title" src="art/title.svg" alt=""></div>
     <h1>Who’s playing?</h1>
     <div class="players">
@@ -36,6 +38,8 @@
       <button class="round" id="pause" aria-label="Pause"></button>
     </div>
     <div id="active"></div><div id="mission" hidden></div>
+    <div id="multiplier" hidden><span></span><strong dir="ltr"></strong></div>
+    <div id="product" role="status" hidden><strong dir="ltr"></strong><span></span></div>
     <div id="hint" hidden></div><div id="toast" hidden></div>
     <div id="joystick" hidden><i></i></div>
     <div id="actions"><button id="dash"></button><button id="jump"></button></div>
@@ -46,6 +50,7 @@
   <script src="prey.js"></script><script src="foes.js"></script>
   <script src="solids.js"></script><script src="paint.js"></script><script src="models.js"></script>
   <script src="terrain.js"></script><script src="prey-art.js"></script><script src="foe-art.js"></script>
-  <script src="view.js"></script><script src="ui.js"></script>
+  <script src="view.js"></script><script src="score.js"></script>
+  <script src="finale.js"></script><script src="ui.js"></script>
 </body>
 </html>

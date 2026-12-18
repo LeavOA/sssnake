@@ -15,6 +15,6 @@ for lang in en he; do
     if [[ ! -s web/voice/$lang/$key.ogg ]]; then missing+=("$key"); fi
   done < tools/voices.tsv
   if (( ${#missing[@]} )); then
-    echo "Warning: missing $lang boss recordings (text only): ${missing[*]}" >&2
+    echo "Warning: missing $lang recordings (text only): ${missing[*]}" >&2
   fi
 done

@@ -41,7 +41,7 @@ function serpentFoe(m,q,b,brace,active) {
   const [skin,shade,trim]=hunterCoats[n-1];
   const body=digger?'#f28a25':swing?'#16c4ae':skin;
   const dark=digger?'#8e3441':swing?'#185184':shade;
-  const accent=digger?'#fff1af':swing?'#ffb637':trim;
+  const accent=digger?'#fff1af':swing?'#ffb637':foeTurning(q)?'#ffcd50':trim;
   if(digger) {
     m.ell(-.21,0,.3,.98,1.04,.34,dark);
     m.ell(-.4,0,.53,.84,.98,.27,body);
@@ -97,7 +97,8 @@ function serpentFoe(m,q,b,brace,active) {
 
 function ramFoe(m,q,b,brace) {
   const lead=q.rank===2,wool=lead?'#ffd8a5':'#fff5d8',face=lead?'#572e43':'#854332';
-  const run=q.acting||q.surprise>0,step=Math.sin(b),dip=q.acting?1:brace;
+  const fast=lead && q.acting && q.elapsed>=q.path[1].at*ramShift;
+  const run=q.acting||q.surprise>0,step=Math.sin(b),dip=fast?1.35:q.acting?1:brace;
   const x=.44+.14*dip,z=1.13-.41*dip+(run?.11*Math.abs(step):.045*step);
   m.ell(-.31,0,.85,.79,.7,.68,wool);
   m.ell(-1.01,0,1.05,.26,.28,.26,wool);
@@ -117,7 +118,7 @@ function ramFoe(m,q,b,brace) {
     m.ell(u,s*(y+.08),v,r*.94,.23,r*.94,lead?'#ffae22':'#f3ab62');
     m.ell(u+.06,s*(y+.25),v-.04,r*.52,.09,r*.52,'#a4431e');
     m.ell(u+.15,s*(y+.3),v+.04,.22,.126,.119,'#ffda78',0,.53);
-    if(lead) m.cone(u+.44,s*(y+.04),v-.14,.18,.18,.34,'#ffe18a',0,-1.9);
+    if(lead) m.cone(u+.44,s*(y+.04),v-.14,.18,.18,fast?.49:.34,fast?'#fffad6':'#ffe18a',0,-1.9);
     foeEye(m,q,s,x+.41,.347,z+.12,.227,'#452638');
   }
   m.ell(x+.035,0,z+.55,.43,.5,.26,wool);
@@ -177,7 +178,7 @@ function leaperFoe(m,q,b,brace) {
 function clockFoe(m,q,t,brace) {
   const n=q.rank,roll=q.acting||q.frozen,turn=t&&q.winding?q.winding:0;
   const brass='#ffb323',metal=n===1?'#bc5830':n===2?'#3386a8':'#7148ad';
-  const rim=q.frozen?'#9bfaff':n===1?'#f89733':n===2?'#74d7df':'#ffca42';
+  const rim=q.frozen?'#9bfaff':q.acting && !(q.next%2)?'#ff7843':n===1?'#f89733':n===2?'#74d7df':'#ffca42';
   const x=roll?.5:.74,z=.68+.17*brace+(roll?.24:0);
   m.ell(-.18,0,.78,.854,.745,.776,'#422844');
   if(!roll) {
@@ -222,7 +223,7 @@ function magpieFoe(m,q,b,brace) {
   m.cone(1.02,0,z+.51,.171,.212,.309,'#ffab25',0,-1.67);
   m.ell(.94,0,z+.393,.235,.139,.074,'#ea6125',0,-.14-.22*brace);
   m.ell(-.989,0,z+.23,.62+.055*n,.165,.124,jet,0,-.46);
-  if(n===4) m.ell(.164,0,z+1.207,.473,.135,.111,'#ffde55',0,-.95);
+  if(n===4) m.ell(.164,0,z+1.207,.473,.135,.111,'#ffde55',0,q.leg && brace?-.28:-.95);
   for(let s=-1;s<=1;s+=2) {
     m.ell(-.91,s*(.13+spread*.126),z+.18,.611,.121,.097,blue,s*(2.98-.32*spread),.31);
     if(n>=3) m.ell(-.96,s*.35,z+.26,.51,.116,.097,'#7cf1ec',s*2.7,.39);

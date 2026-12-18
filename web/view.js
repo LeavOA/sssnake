@@ -40,7 +40,7 @@ function wildlifeImage(id,rank=1) {
   if(wildlifePortraits.has(key)) return wildlifePortraits.get(key);
   if(!studio) studio=new Solids(document.createElement('canvas'),true);
   const m=studio,canvas=m.canvas,kind=wildlife[id].kind;
-  const q={art:id,kind,rank,r:1,phase:0,a:0,effort:0,tired:0,z:0,surprise:0};
+  const q={art:id,kind,rank,r:1,phase:0,a:0,effort:0,tired:0,z:id==='Kite'?2:0,surprise:0};
   canvas.width=144;canvas.height=124;
   m.begin(0,0,144,124,34);
   m.frame(0,0,-.96,-.05);
@@ -108,13 +108,16 @@ class Scene {
     const s=this.s=Math.min(w/12.4,h/10.7,98)/(1+g.factor*.53);
     c.clearRect(0,0,w,h);m.begin(g.x,g.y,w,h,s);
     landscape(m,g,this.visible);
+    // Keep the next zone alive beyond the wall, but never draw an
+    // encounter where the boss or victory run has disabled interactions.
+    const cleared=g.boss || g.p.exit ? g.stage : -1;
     for(const q of g.tiles) {
       if(!this.visible(q.x,q.y,3.8)) continue;
-      if(g.boss && q.zone<=g.stage) continue;
+      if(q.zone<=cleared) continue;
       tiles(m,q,q.type==='Arrows'?t:g.time);
     }
     for(const q of g.items) {
-      if(!this.visible(q.x,q.y,2) || (g.boss && q.zone<=g.stage)) continue;
+      if(q.zone<=cleared || !this.visible(q.x,q.y,2)) continue;
       if(q.type==='Treasure') {
         const rise=spike(g.time+q.pad.phase);
         if(rise<1) {
@@ -140,9 +143,9 @@ class Scene {
     }
     let nearest=null,best=Infinity;
     for(const q of g.food) {
-      if(g.boss && q.zone<=g.stage) continue;
+      if(q.zone<=cleared) continue;
       const safe=q.n<=g.p.level,r=q.r;
-      if(best && safe && !q.hidden && !g.p.exit && q.zone<=g.stage) {
+      if(best && safe && !q.hidden && q.zone<=g.stage) {
         const x=this.X(q.x,q.y),y=this.Y(q.x,q.y,r);
         if(x>25 && x<w-25 && y>110 && y<h-80) best=0;
         else {
@@ -155,7 +158,7 @@ class Scene {
       if(q.kind===3) {
         foeCues(m,g,q,t);
         if(active && !q.hidden) ring(m,q.x,q.y,.08,r*(q.alert>0?1.35+q.alert:1.28),'#f43935');
-      } else if(safe && q.kind && q.art!=='Bolt') preyCues(m,g,q,t);
+      } else if(safe && q.kind) preyCues(m,g,q,t);
       if(q.hidden) continue;
       m.frame(q.x,q.y);m.shadow(.09,-.02,r*1.38,r*1.23,.32);
       const jump=q.surprise>0 && !still?.69*Math.sin(Math.PI*q.surprise/.85):0;
@@ -191,12 +194,8 @@ class Scene {
     }
     if(best && nearest) this.pointer(this.X(nearest.x,nearest.y),this.Y(nearest.x,nearest.y,nearest.r),String(nearest.n),'#a7ee64');
     if(g.boss) this.battle(g,t);
-    if(g.p.exit) {
-      const alongX=Math.abs(g.x)>Math.abs(g.y);
-      const u=alongX?(Math.sign(g.x)||1)*g.limit:g.x,v=alongX?g.y:(Math.sign(g.y)||1)*g.limit;
-      this.pointer(this.X(u,v),this.Y(u,v),tr('Exit'));
-    }
     this.player(g,t);
+    if(g.p.exit) this.exitArrow(g,t);
     for(const q of g.particles) {
       const r=q.life*.24;
       m.frame(q.x,q.y,.26+Math.sin(q.life/.55*Math.PI)*1.73,q.life*6);m.box(0,0,0,r,r,r,q.color,0,q.life*9);
@@ -256,6 +255,23 @@ class Scene {
     if(g.effects.Magnet) ring(m,g.x,g.y,.09,.12+(1-t%1)*g.magnetRange,'#f5c2ff',24);
     const size=Math.max(20,this.s*.48);
     pill(this.c,String(g.p.level),this.w/2,this.Y(g.x,g.y,lift+head*2.79)-size*.85,size,'#ffde38',ink,ink);
+  }
+  exitArrow(g,t) {
+    // Project the outward normal of the nearest side of the square rim.
+    // Unlike offscreen pointers, this stays by the head right up to impact.
+    const alongX=Math.abs(g.x)>Math.abs(g.y),sign=Math.sign(alongX?g.x:g.y)||1;
+    const c=this.c,scale=clamp(Math.min(this.w,this.h)/520,.7,1.6);
+    c.save();c.translate(this.w/2,this.h*.54);
+    c.rotate(Math.atan2(sign*isoY,sign*(alongX?isoX:-isoX)));
+    c.translate(Math.max(42*scale,this.s*g.radius*1.74)+scale*5*Math.sin(t*5),0);
+    c.scale(scale,scale);
+    c.beginPath();c.moveTo(0,-11);c.lineTo(27,-11);c.lineTo(24,-24);
+    c.lineTo(62,0);c.lineTo(24,24);c.lineTo(27,11);c.lineTo(0,11);c.lineTo(7,0);c.closePath();
+    c.strokeStyle=ink;c.lineWidth=10;c.stroke();
+    c.fillStyle='#ffc32c';c.fill();c.strokeStyle='#fff6a5';c.lineWidth=3;c.stroke();
+    c.beginPath();c.moveTo(14,0);c.lineTo(42,0);c.strokeStyle=ink;c.lineWidth=4;c.stroke();
+    c.beginPath();c.moveTo(35,-7);c.lineTo(44,0);c.lineTo(35,7);c.stroke();
+    c.restore();
   }
   pointer(x,y,text,color='#ffdc43',top=110) {
     const w=this.w,h=this.h;

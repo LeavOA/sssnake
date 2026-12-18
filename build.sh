@@ -11,7 +11,7 @@ trap 'rm -rf "$out"' EXIT
 mkdir -p "$out/classes" "$out/dex"
 "$tools/aapt2" compile --dir android/res -o "$out/res.zip"
 "$tools/aapt2" link -I "$platform" --manifest android/AndroidManifest.xml -A web -o "$out/game.apk" "$out/res.zip"
-java com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -bootclasspath "$tools/core-lambda-stubs.jar:$platform" -d "$out/classes" android/MainActivity.java
+java com.sun.tools.javac.Main -source 8 -target 8 -Xlint:-options -bootclasspath "$tools/core-lambda-stubs.jar:$platform" -d "$out/classes" android/*.java
 "$tools/d8" --lib "$platform" --min-api 23 --output "$out/dex" "$out"/classes/games/sssnake/adventure/*.class
 mkdir "$out/dex/assets"
 cp LICENSE "$out/dex/assets/LICENSE"

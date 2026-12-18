@@ -22,9 +22,9 @@ function recordTrail(g,dt,turn) {
   q.lastTurn=sign;
 }
 function resetFoe(q) {
-  q.cool=q.z=q.alert=q.wind=q.rush=q.wave=q.winding=q.hold=q.leg=q.chase=0;
+  q.cool=q.z=q.alert=q.wind=q.rush=q.wave=q.winding=q.hold=q.leg=q.chase=q.beat=q.elapsed=0;
   q.hidden=q.unreachable=q.acting=q.frozen=q.recording=false;
-  q.path=q.post=q.trace=q.second=q.snack=null;
+  q.path=q.post=q.trace=q.second=q.third=q.snack=null;
   q.flip=q.phase>2.5?-1:1;
 }
 function endHunt(g) {
@@ -57,6 +57,14 @@ function foeObstacle(g,q,a,b) {
   return false;
 }
 function foeLanding(q) {return q.art==='Leaper'||q.art==='Magpie'||q.art==='Viper';}
+function foeReach(g,q) {return g.radius*.78+q.r*.72;}
+function foeClear(g,q,a,b) {
+  const landing=foeLanding(q);
+  // Only landing marks have to fit entirely on screen. A crossing stripe
+  // may continue off the screen after it has crossed the player's path.
+  return foeInside(q,a,b) && Math.hypot(b.x-q.homeX,b.y-q.homeY)<=15 &&
+    (!landing || g.inView(b.x,b.y)) && !foeObstacle(g,q,landing?b:a,b);
+}
 const waveHalfGap=1.05,waveLimit=11,waveSpeed=8;
 function waveHits(q,x,y,r,wave) {
   const dx=x-q.x,dy=y-q.y,d=Math.hypot(dx,dy);
@@ -67,11 +75,13 @@ function waveHits(q,x,y,r,wave) {
 // game's turn limit, and require head clearance all the way through the tell
 // and attack. A stationary point outside the danger paint isn't an escape.
 const foeDodges=[0,1.12,-1.12,1.65,-1.65];
-const lockSeconds=1.4,flightSeconds=.68;
+const lockSeconds=1.4,flightSeconds=.68,headingBeat=.55,turnPreview=.22,ramShift=.6;
+function landingHold(q) {return q.art==='Magpie'?1.25:.58;}
 function foeEscape(g,q,turn) {
-  const r=g.radius,reach=r*.78+q.r*.72+.2,pace=g.pace,warning=q.alert+q.wind;
+  const r=g.radius,reach=foeReach(g,q)+.2,pace=g.pace,warning=q.alert+q.wind;
   const path=q.path,landing=foeLanding(q),wave=q.art==='Ripple';
-  const time=warning+(wave?waveLimit/waveSpeed:1.05);
+  const travel=path?path[path.length-1].at+(landing?landingHold(q):0):0;
+  const time=warning+(wave?waveLimit/waveSpeed:Math.max(1.05,travel));
   let x=g.x,y=g.y;
   for(let t=.09;t<time+.09;t+=.09) {
     const a=g.angle+Math.sign(turn)*Math.min(Math.abs(turn),Math.max(0,t-.27)*6.3);
@@ -101,23 +111,34 @@ function foeEscape(g,q,turn) {
   }
   return true;
 }
+// Arrival times on the painted route also drive the escape check. At a
+// corner only the unused fraction of the frame runs in the next gear.
+function foeSegmentTime(g,q,i,len) {
+  if(foeLanding(q)) return q.art==='Viper' && q.rank===3 && q.leg?.32:Math.max(flightSeconds,len/13);
+  switch(q.art) {
+    case 'snake':return len/10;
+    case 'Crab':return len/7.1;
+    case 'Echo':return len/(g.pace*1.28);
+    case 'Swing':return len/6.4;
+    case 'Clock':if(q.rank>1) return len/(i%2?6:12);
+  }
+  return len/9;
+}
 function foeLock(g,q,cobra=false) {
   if(!g.inView(q.x,q.y)) return false;
   const path=q.path;
   if(path) {
+    path[0].at=0;
     for(let i=1;i<path.length;i++) {
       const a=path[i-1],b=path[i];
-      // A stripe can run off the screen beyond the crossing. Requiring the
-      // far end on screen disabled almost every crossing on narrow phones.
-      if(!foeInside(q,a,b) || Math.hypot(b.x-q.homeX,b.y-q.homeY)>15) return false;
-      if(foeLanding(q) && !g.inView(b.x,b.y)) return false;
-      if(foeObstacle(g,q,foeLanding(q)?b:a,b)) return false;
+      if(!foeClear(g,q,a,b)) return false;
+      b.at=a.at+foeSegmentTime(g,q,i,distance(a,b));
     }
     q.next=1;
     q.a=Math.atan2(path[1].y-q.y,path[1].x-q.x);
     if(q.art==='Crab') q.a-=q.flip*Math.PI/2;
   }
-  q.acting=false;q.hold=0;
+  q.acting=false;q.hold=q.elapsed=0;
   const lead=g.effects.Speed?.35:0;
   if(cobra) q.wind=1.25+lead;
   else q.alert=lockSeconds+lead;
@@ -165,13 +186,15 @@ function foeSwing(g,q) {
   return path;
 }
 function foeSnack(g,q,from,skip) {
-  let best=null,score=-Infinity;
+  const ambush=q.rank===4 && q.leg>0,u=ambush && Math.cos(g.angle),v=ambush && Math.sin(g.angle);
+  let best=null,score=-Infinity,ahead=false;
   for(const f of g.food) {
     if(f===skip || f.kind===3 || f.zone!==q.zone || f.n>g.p.level || f.hidden || f.unreachable) continue;
     const d=distance(from,f);
-    if(d<.5 || d>14 || !g.inView(f.x,f.y) || !foeInside(q,from,f) || foeObstacle(g,q,f,f)) continue;
+    if(d<.5 || d>14 || !foeClear(g,q,from,f)) continue;
+    const forward=ambush && (f.x-g.x)*u+(f.y-g.y)*v>0;
     const value=(q.rank===1?0:f.value*16)-d;
-    if(value>score) {score=value;best=f;}
+    if(forward===ahead?value>score:forward) {score=value;best=f;ahead=forward;}
   }
   return best;
 }
@@ -183,6 +206,13 @@ function foeMeal(g,q,mark) {
 function foePlan(g,q) {
   const rank=q.rank;
   q.a=Math.atan2(g.y-q.y,g.x-q.x);
+  // Advance a premarked chain without reading live positions again. Every
+  // landing still needs its own complete warning and a new escape check.
+  if(q.second) {
+    q.path=[foePoint(q),q.second];q.second=q.third;q.third=null;
+    if(q.art==='Viper') q.hidden=q.unreachable=true;
+    return foeLock(g,q);
+  }
   switch(q.art) {
     case 'snake':
       q.chase=rank===1?3:4;
@@ -191,26 +221,50 @@ function foePlan(g,q) {
       q.path=foeLine(q,rank===1?g:foeAhead(g,lockSeconds+.48),2.1);
       break;
     case 'Crab': {
-      if(q.leg) {q.path.reverse();q.flip*=-1;break;}
+      if(q.leg) {
+        const start=q.path[0],end=q.path[1],dx=end.x-start.x,dy=end.y-start.y;
+        const offset=q.lane/distance(start,end);
+        q.path=[end,{x:end.x-dy*offset,y:end.y+dx*offset},{x:start.x-dy*offset,y:start.y+dx*offset}];
+        q.flip*=-1;break;
+      }
       const u=Math.cos(g.angle),v=Math.sin(g.angle);
       const side=((q.x-g.x)*v-(q.y-g.y)*u>=0?1:-1)*(rank===1?2.35:4);
       const crossing=foeAhead(g,lockSeconds+Math.abs((q.x-g.x)*v-(q.y-g.y)*u)/7.1);
       q.path=[foePoint(q),{x:crossing.x-v*side,y:crossing.y+u*side}];
+      if(rank===3) {
+        const end=q.path[1];
+        q.lane=(end.x-q.x)*v-(end.y-q.y)*u>=0?3.6:-3.6;
+      }
       break;
     }
     case 'Viper': {
-      const mark=q.leg?q.second:g.meal;
-      if(!q.leg && !foeMeal(g,q,mark)) return false;
-      if(!q.leg && rank>1 && foeMeal(g,q,g.previousMeal) && distance(mark,g.previousMeal)>1) {
-        const meal=g.previousMeal;
-        q.second={x:meal.x,y:meal.y,time:meal.time};
+      const mark=g.meal,older=g.previousMeal;
+      if(!foeMeal(g,q,mark)) return false;
+      if(rank>1 && foeMeal(g,q,older) && distance(mark,older)>1 && foeClear(g,q,mark,older)) {
+        q.second=foePoint(older);
+        if(rank===3 && distance(mark,older)>4*foeReach(g,q)) {
+          const mid={x:(mark.x+older.x)/2,y:(mark.y+older.y)/2};
+          if(foeClear(g,q,mark,mid)) {q.third=q.second;q.second=mid;}
+        }
       }
       q.path=[foePoint(q),foePoint(mark)];q.hidden=q.unreachable=true;
       break;
     }
-    case 'Leaper':
-      q.path=[foePoint(q),rank===1?foePoint(g):foeAhead(g,lockSeconds+flightSeconds)];
+    case 'Leaper': {
+      const target=rank===1?foePoint(g):foeAhead(g,lockSeconds+flightSeconds);
+      q.path=[foePoint(q),target];
+      if(rank===3) {
+        // Fit the bound on screen: when there isn't room beyond the lead
+        // mark, touch down short and use that mark for the second bounce.
+        const scale=3.8/distance(q,target),dx=(target.x-q.x)*scale,dy=(target.y-q.y)*scale;
+        const next={x:target.x+dx,y:target.y+dy};
+        if(foeClear(g,q,target,next)) q.second=next;
+        else if(scale<1 && foeClear(g,q,q,target)) {
+          q.second=target;q.path[1]={x:target.x-dx,y:target.y-dy};
+        }
+      }
       break;
+    }
     case 'Clock':
       q.path=foeRail(g,q);q.frozen=true;
       break;
@@ -218,12 +272,8 @@ function foePlan(g,q) {
       q.path=foeSwing(g,q);
       break;
     case 'Magpie': {
-      let snack;
-      if(q.leg && rank===3) snack=q.second;
-      else {
-        q.snack=foeSnack(g,q,q,q.snack);
-        if(q.snack) snack=foePoint(q.snack);
-      }
+      q.snack=foeSnack(g,q,q,q.snack);
+      let snack=q.snack && foePoint(q.snack);
       if(!snack) {
         if(q.leg) return false;
         // With nothing left to guard, patrol the approach to the nest.
@@ -240,9 +290,11 @@ function foePlan(g,q) {
       q.chase=rank===1?.78:rank===2?1.2:1.85;
       return true;
     case 'Ripple':
-      if(!q.leg) q.gap=q.a+q.flip*.48;
-      else q.gap-=q.flip*.38;
-      q.wave=0;
+      if(!q.leg) {
+        q.gap=q.a+q.flip*(rank===1?.48:.78);
+        if(rank===2) q.nextGap=q.a-q.flip*.78;
+      } else q.gap=q.nextGap;
+      q.a=q.gap;q.wave=0;
       break;
   }
   return foeLock(g,q);
@@ -251,14 +303,30 @@ function foeReplay(g,q,dt) {
   q.chase-=dt;
   if(q.chase>0 && !(q.bends>=2 && q.rank===3 && q.chase<.65)) return;
   q.recording=false;
-  const trace=q.trace,start=trace[0];
+  const trace=q.trace;
   if(distance(trace[trace.length-1],g)>.05) trace.push(foePoint(g));
   if(trace.length<2) {endHunt(g);return;}
-  // Translate, never rotate or mirror. Reuse the sampled polyline for replay.
-  const dx=q.x-start.x,dy=q.y-start.y;
+  // Rewind from the last sample, preserving every bend and its handedness.
+  if(q.rank===3) trace.reverse();
+  const dx=q.x-trace[0].x,dy=q.y-trace[0].y;
   for(const p of trace) {p.x+=dx;p.y+=dy;}
   q.path=trace;q.trace=null;
   if(!foeLock(g,q)) endHunt(g);
+}
+function foeAim(g,q,d,delay=0) {
+  let x=g.x-q.x,y=g.y-q.y;
+  if(q.rank>=3) {
+    const ahead=Math.min(d*.52,g.pace*.58),angle=g.angle+clamp(g.turnRate*.2,-.55,.55);
+    x+=ahead*Math.cos(angle);y+=ahead*Math.sin(angle);
+  }
+  if(delay) {
+    const run=g.pace*.84*delay;
+    x-=run*Math.cos(q.a);y-=run*Math.sin(q.a);
+  }
+  return Math.atan2(y,x);
+}
+function foeTurning(q) {
+  return q.rank>1 && q.acting && !q.path && q.beat<=turnPreview && q.chase>q.beat;
 }
 function foePursue(g,q,d,dt) {
   q.chase-=dt;
@@ -269,11 +337,15 @@ function foePursue(g,q,d,dt) {
     }
     endHunt(g);return;
   }
-  const ahead=q.rank>=3?Math.min(d*.52,g.pace*.58):0;
-  const angle=g.angle+clamp(g.turnRate*.2,-.55,.55);
-  const aim=Math.atan2(g.y-q.y+ahead*Math.sin(angle),g.x-q.x+ahead*Math.cos(angle));
-  const turn=(q.rank===1?2.6:4.8)*dt;
-  q.a+=clamp(Math.atan2(Math.sin(aim-q.a),Math.cos(aim-q.a)),-turn,turn);
+  if(q.rank===1) {
+    const diff=Math.atan2(g.y-q.y,g.x-q.x)-q.a;
+    q.a+=clamp(Math.atan2(Math.sin(diff),Math.cos(diff)),-2.6*dt,2.6*dt);
+  } else {
+    // Commit before turning. The gold arrow cannot follow a last-second dodge.
+    if(q.beat<=0) {q.a=q.intent;q.beat+=headingBeat;}
+    if(q.beat>turnPreview && q.beat-dt<=turnPreview) q.intent=foeAim(g,q,d,q.beat);
+    q.beat-=dt;
+  }
   const step=g.pace*.84*dt,x=q.x+step*Math.cos(q.a),y=q.y+step*Math.sin(q.a);
   if(!habitatContains(q,x,y)) {endHunt(g);return;}
   for(const tile of g.tiles) {
@@ -285,9 +357,8 @@ function foePursue(g,q,d,dt) {
   q.x=x;q.y=y;
 }
 function foeFinishLeg(g,q) {
-  const repeat=q.art==='Swing'?q.leg+1<q.rank:!q.leg && (
-    q.art==='Crab' && q.rank===3 || q.art==='Viper' && q.second || q.art==='Leaper' && q.rank===3 ||
-    q.art==='Magpie' && (q.second || q.rank===4) || q.art==='Ripple' && q.rank===2);
+  const repeat=q.second || (q.art==='Swing'?q.leg+1<q.rank:!q.leg && (
+    q.art==='Crab' && q.rank===3 || q.art==='Magpie' && q.rank===4 || q.art==='Ripple' && q.rank===2));
   if(repeat) {
     q.leg++;
     if(foePlan(g,q)) return;
@@ -302,38 +373,39 @@ function foeAdvance(g,q,d,dt) {
     return;
   }
   if(!q.path) {foePursue(g,q,d,dt);return;}
-  const path=q.path;
-  let speed=9;
+  const path=q.path,total=path[path.length-1].at,landing=foeLanding(q);
   if(q.art==='Clock') {
     const rate=Math.abs(g.turnRate);
     q.frozen=rate<=.65;
     if(q.frozen) return;
-    speed=3+Math.min(6,rate);
-  } else if(q.art==='snake') {speed=10;q.rush=Math.max(0,q.rush-dt);}
-  else if(q.art==='Echo') speed=g.pace*1.28;
-  else if(q.art==='Swing') speed=6.4;
-  else if(q.art==='Crab') speed=7.1;
-  else if(foeLanding(q)) {
-    q.unreachable=true;
-    const len=distance(path[0],path[1]);
-    // The last viper's linked burrows form a shortcut between marked meals.
-    speed=q.art==='Viper' && q.rank===3 && q.leg?len/.32:Math.min(13,len/flightSeconds);
-    if(q.art!=='Viper' && len>0) q.z=2.6*Math.sin(Math.PI*Math.min(1,(distance(q,path[0])+dt*speed)/len));
-  }
-  let step=speed*dt;
-  while(q.next<path.length) {
-    const p=path[q.next],left=distance(q,p);
-    q.a=Math.atan2(p.y-q.y,p.x-q.x);
-    if(q.art==='Crab') q.a-=q.flip*Math.PI/2;
-    if(q.art==='Clock') q.winding+=Math.min(step,left)*4;
-    if(step<left) {
-      q.x+=(p.x-q.x)*step/left;q.y+=(p.y-q.y)*step/left;return;
+    dt*=(3+Math.min(6,rate))/9;
+  } else if(q.art==='snake') q.rush=Math.max(0,q.rush-dt);
+  q.elapsed+=dt;
+  let time=q.elapsed;
+  if(time<total) {
+    if(q.art==='Ram' && q.rank===2) {
+      // Spend 60% of the charge on the first half, 40% on the second.
+      const u=time/total;
+      time=total*.5*(u<ramShift?u/ramShift:1+(u-ramShift)/(1-ramShift));
+    } else if(q.art==='Swing') {
+      time-=total*(.25+.16*q.rank)*Math.sin(tau*time/total)/tau;
     }
-    q.x=p.x;q.y=p.y;step-=left;q.next++;
+    if(landing) {
+      q.unreachable=true;
+      if(q.art!=='Viper') q.z=2.6*Math.sin(Math.PI*time/total);
+    }
   }
-  if(foeLanding(q)) {
+  while(q.next<path.length-1 && time>=path[q.next].at) q.next++;
+  const a=path[q.next-1],b=path[q.next],f=time>=b.at?1:(time-a.at)/(b.at-a.at);
+  const x=a.x+(b.x-a.x)*f,y=a.y+(b.y-a.y)*f;
+  q.a=Math.atan2(b.y-a.y,b.x-a.x);
+  if(q.art==='Crab') q.a-=q.flip*Math.PI/2;
+  if(q.art==='Clock') q.winding+=Math.hypot(x-q.x,y-q.y)*4;
+  q.x=x;q.y=y;
+  if(time<total) return;
+  if(landing) {
     q.z=0;q.hidden=q.unreachable=q.acting=false;
-    q.hold=q.art==='Magpie'?1.25:.58;
+    q.hold=landingHold(q);
   } else foeFinishLeg(g,q);
 }
 function hunt(g,q,d,dt) {
@@ -344,7 +416,7 @@ function hunt(g,q,d,dt) {
     if(!g.hunter && g.time>=g.peaceUntil && q.cool<=0 && d<range && d>g.radius+q.r+.7 &&
        g.p.level>=5 && g.hurt<=0 && g.dashTime<=0 && q.zone===g.stage && region(g.x,g.y)===q.zone &&
        !g.effects.Shield && g.inView(q.x,q.y) && (art!=='Viper'||g.meal)) {
-      if(foePlan(g,q)) {g.hunter=q;q.timeout=art==='Clock'?6:11;return;}
+      if(foePlan(g,q)) {g.hunter=q;q.timeout=art==='Clock'?6:art==='Swing'?13:11;return;}
       resetFoe(q);q.cool=.42;
     }
     // A returning animal never walks into the player after its warning ends.
@@ -365,11 +437,12 @@ function hunt(g,q,d,dt) {
     return;
   }
   if(q.alert>0 || q.wind>0) {
-    if(art==='snake' && !q.wind) q.a=Math.atan2(g.y-q.y,g.x-q.x);
+    if(art==='snake' && !q.wind) q.a=foeAim(g,q,d);
     q.alert=q.alert>dt+1e-9?q.alert-dt:0;q.wind=q.wind>dt+1e-9?q.wind-dt:0;
     if(!q.alert && !q.wind) {
       q.acting=true;
       if(art==='snake' && q.path) q.rush=.48;
+      else if(art==='snake') q.beat=headingBeat;
       if(art==='Ripple') q.wave=q.r;
     }
     return;
@@ -406,6 +479,12 @@ function foeRipple(m,q) {
   }
   for(let x=r+.28;x<waveLimit;x+=1.9)
     foeArrow(m,q.x+x*Math.cos(q.gap),q.y+x*Math.sin(q.gap),q.gap,foeMint);
+  if(q.rank===2 && !q.leg) {
+    // A thin gold guide previews the *next* exit, not a second safe gap.
+    m.frame(q.x,q.y,.065,q.nextGap);
+    for(let x=q.r+1;x<waveLimit;x+=1.1) m.ell(x,0,0,.13,.13,.055,foeGold);
+    foeArrow(m,q.x+5*Math.cos(q.nextGap),q.y+5*Math.sin(q.nextGap),q.nextGap,foeGold);
+  }
 }
 function foeCues(m,g,q,t) {
   if(g.hunter!==q) return;
@@ -420,10 +499,16 @@ function foeCues(m,g,q,t) {
   if(q.art==='Ripple') {foeRipple(m,q);return;}
   const path=q.path;
   if(!path) {
-    if(q.alert>0) foeArrow(m,q.x+q.r*1.9*Math.cos(q.a),q.y+q.r*1.9*Math.sin(q.a),q.a,foeGold);
+    if(q.alert>0 || q.rank>1)
+      foeArrow(m,q.x+q.r*1.9*Math.cos(q.a),q.y+q.r*1.9*Math.sin(q.a),q.a,q.alert>0?foeGold:foeRed);
+    if(foeTurning(q)) {
+      const step=g.pace*.84*q.beat;
+      foeArrow(m,q.x+step*Math.cos(q.a)+q.r*2.35*Math.cos(q.intent),
+        q.y+step*Math.sin(q.a)+q.r*2.35*Math.sin(q.intent),q.intent,foeGold);
+    }
     return;
   }
-  const reach=g.radius*.78+q.r*.72,last=path[path.length-1];
+  const reach=foeReach(g,q),last=path[path.length-1];
   if(q.post) {
     m.frame(q.post.x,q.post.y);
     m.cyl(0,0,.52,.34,.34,.52,'#8b5036');m.cyl(0,0,1.07,.38,.38,.1,foeGold);
@@ -435,9 +520,13 @@ function foeCues(m,g,q,t) {
       const radius=q.art==='Viper'?1.5-q.alert*.28:1+q.alert*.45;
       ring(m,last.x,last.y,.09,reach*radius,foeGold);
     }
-    if(q.second && !q.leg) {
+    if(q.second) {
       ring(m,q.second.x,q.second.y,.07,reach,foeGold);
-      if(q.art==='Magpie' || q.rank===3) foePaintLine(m,last,q.second,0,foeGold,true);
+      foePaintLine(m,last,q.second,0,foeGold,true);
+      if(q.third) {
+        ring(m,q.third.x,q.third.y,.07,reach,foeGold);
+        foePaintLine(m,q.second,q.third,0,foeGold,true);
+      }
     }
     if(q.art==='Viper') {
       if(q.hidden) {
@@ -445,14 +534,25 @@ function foeCues(m,g,q,t) {
         m.ell(0,0,.06,q.r*.72,q.r*.72,.24,'#875333');
         ring(m,q.x,q.y,.14,q.r*.88,foeGold,12);
       }
-      if(q.rank===3 && q.leg) foePaintLine(m,path[0],last,0,foeRed,true);
+      if(q.rank===3 && q.leg) foePaintLine(m,path[0],last,0,foeGold,true);
     } else if(!q.hold) foePaintLine(m,q,last,0,foeGold,true);
     return;
   }
   const stripe=q.art==='Ram'||q.art==='Crab'||q.art==='snake';
+  if(q.art==='Ram' && q.rank===2 && q.elapsed<last.at*ramShift) {
+    m.frame((path[0].x+last.x)/2,(path[0].y+last.y)/2,.09,q.a);
+    for(let s=-1;s<=1;s+=2) m.box(0,s*reach,0,.115,.36,.08,foeGold);
+  }
+  if(q.art==='Crab' && q.leg && q.next===1) ring(m,path[1].x,path[1].y,.09,reach,foeGold);
   for(let i=q.next;i<path.length;i++) {
     const a=i===q.next?q:path[i-1],b=path[i];
-    foePaintLine(m,a,b,stripe?reach:0,foeRed,!stripe && (i%5===0 || i===path.length-1 || q.art==='Clock'));
+    const fast=q.art==='Clock' && !(i%2) || q.art==='Swing' && i===Math.floor(path.length/2);
+    const rewind=q.art==='Echo' && q.rank===3 && (i%5===0 || i===path.length-1);
+    foePaintLine(m,a,b,stripe?reach:0,foeRed,!stripe && (fast || i%5===0 || i===path.length-1 || q.art==='Clock'));
+    if(fast || rewind) {
+      const angle=Math.atan2(b.y-a.y,b.x-a.x);
+      foeArrow(m,b.x-.44*Math.cos(angle),b.y-.44*Math.sin(angle),angle,foeGold);
+    }
     if(stripe) {
       const angle=Math.atan2(b.y-a.y,b.x-a.x),len=distance(a,b);
       for(let s=.9;s<len;s+=1.05) foeArrow(m,a.x+s*Math.cos(angle),a.y+s*Math.sin(angle),angle,foeRed);
