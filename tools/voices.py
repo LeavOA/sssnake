@@ -25,6 +25,9 @@ HEBREW = {
     'ועוד': 'veʔˈod', 'כפול': 'kafˈul', 'שתיים': 'ʃtˈajim', 'שלוש': 'ʃalˈoʃ',
     'חמש': 'χamˈeʃ', 'עשרה': 'esʁˈe', 'וחמש': 'veχamˈeʃ', 'עשרים': 'esʁˈim',
     'שלושים': 'ʃloʃˈim', 'ארבעים': 'aʁbaʔˈim', 'חמישים': 'χamiʃˈim', 'שישים': 'ʃiʃˈim',
+    'נכון': 'naχˈon', 'כל': 'kˈol', 'הכבוד': 'hakavˈod', 'בדיוק': 'bedijˈuk',
+    'נהדר': 'nehedˈaʁ', 'מעולה': 'meʔulˈe', 'הצלחתם': 'hitslaχtˈem',
+    'עבודה': 'avodˈa', 'נהדרת': 'nehedˈeʁet',
 }
 
 
@@ -44,6 +47,11 @@ def record(tts, lang, key, text):
         text = ' '.join(HEBREW[word] for word in text[:-1].split()) + text[-1]
     samples, rate = tts.synthesize(text, lang=lang, speed=0.93,
                                    text_is_phonemes=lang == 'he', normalize_text=False)
+    # Leave room for quiet consonants, not half a second of dead air between lines.
+    audible = np.abs(samples) > 0.006
+    start = max(0, audible.argmax() - round(rate * 0.06))
+    end = len(samples) - audible[::-1].argmax() + round(rate * 0.10)
+    samples = samples[start:end]
     clip = subprocess.run([
         'ffmpeg', '-v', 'error', '-f', 'f32le', '-ar', str(rate), '-ac', '1', '-i', '-',
         '-af', 'loudnorm=I=-17:TP=-2:LRA=7', '-ar', '16000', '-c:a', 'libopus',

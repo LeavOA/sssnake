@@ -359,8 +359,21 @@ function victory(i) {
   dialog(i===10?'Dragon Champion!':game.newUnlock?'New skin!':'Boss beaten!',`<img class="reward" src="${preview(i)}" alt=""><h2>${tr(skins[i][0])}</h2><p class="perk">${tr(perks[i])}</p>${game.newUnlock?`<p>${tr('Available when you start a new game.')}</p>`:''}<p>${tr(i===10?'All ten bosses beaten!':'Break any gold wall!')}</p>${button('continue','Continue')}`,null);
   $('#continue').onclick=resume;
 }
+let nextCheer=Math.floor(Math.random()*cheers.length);
 function gameEvent(type,text) {
-  if(type==='win') { [523,659,784,1047,1319].forEach((f,i)=>note(f,.42,i*.12)); victory(text);return; }
+  if(type==='win') {
+    [523,659,784,1047,1319].forEach((f,i)=>note(f,.42,i*.12));
+    victory(text);
+    playVoice(victoryCheers[(text-1)%victoryCheers.length]);
+    return;
+  }
+  if(type==='lostStar') { save();return; } // The hit already has its own sound.
+  if(type==='star') {
+    const [clip,caption]=cheers[nextCheer];
+    nextCheer=(nextCheer+1)%cheers.length;
+    text=caption;
+    announceQuestion(game.challenge,clip);
+  }
   if(type==='hurt' || type==='miss') { note(260,.15); note(183,.2,.1); }
   else if(type==='eat') { const base=[392,494,587,659,784][game.p.snacks%5]; note(base,.13);note(base*1.5,.13,.066); }
   else { note(510,.12); note(type==='jump'?950:780,.19,.09); }
@@ -380,7 +393,7 @@ function resume() {
   hud(); scene.draw(game,true);
 }
 function stop() {
-  silenceQuestion();
+  silenceVoice();
   cancelAnimationFrame(frame);playing=false;ready=false;steer=null;jumpId=null;$('#joystick').hidden=true;
   if(game) game.held=false;
 }
@@ -393,22 +406,34 @@ function pause() {
 }
 function setText(el,value) { if(el.textContent!==value) el.textContent=value; }
 let announced=null,narrator;
-function silenceQuestion() {
-  if(!announced) return;
+function silenceVoice() {
   announced=null;
-  narrator.pause();
+  if(narrator) narrator.pause();
+  narrator=null;
 }
-function announceQuestion(challenge) {
-  if(!playing || settings.muted || !settings.sound || challenge===announced) return;
-  silenceQuestion();
-  announced=challenge;
-  if(!narrator) narrator=new Audio();
-  narrator.src=`voice/${language}/${challenge.clip}.ogg`;
-  const playback=narrator.play();
-  // Older WebViews return void. Pausing an in-flight clip aborts its promise.
+function playVoice(clip,next) {
+  if(settings.muted || !settings.sound) return;
+  const line=narrator=new Audio(`voice/${language}/${clip}.ogg`);
+  // A pause or another answer cancels both this line and its follow-up.
+  function finish() {
+    if(narrator!==line) return;
+    narrator=null;
+    if(next) playVoice(next);
+  }
+  line.onended=finish;
+  line.onerror=finish;
+  const playback=line.play();
   if(playback) playback.catch(error=>{
-    if(error.name!=='AbortError') console.warn('Boss recording unavailable:',challenge.clip,error.message);
+    if(error.name!=='AbortError') console.warn('Boss recording unavailable:',clip,error.message);
+    finish();
   });
+}
+function announceQuestion(challenge,cheer) {
+  if(!playing || challenge===announced) return;
+  silenceVoice();
+  announced=challenge;
+  if(cheer) playVoice(cheer,challenge.clip);
+  else playVoice(challenge.clip);
 }
 function hud() {
   const g=game,p=g.p;
@@ -495,8 +520,8 @@ window.addEventListener('keydown',e=>{
 });
 window.addEventListener('keyup',e=>{ if(game && e.code==='Space') game.held=false; });
 window.addEventListener('resize',()=>{if(game){scene.resize();scene.draw(game,true);}else scrollControls();});
-function interrupt(){if(playing) pause();else save();if(audio) audio.suspend();}
+function interrupt(){if(playing) pause();else {silenceVoice();save();}if(audio) audio.suspend();}
 document.addEventListener('visibilitychange',()=>{if(document.hidden) interrupt();});
-window.addEventListener('pagehide',interrupt);window.addEventListener('blur',()=>{if(playing) pause();});
+window.addEventListener('pagehide',interrupt);window.addEventListener('blur',()=>{if(playing) pause();else silenceVoice();});
 window.addEventListener('contextmenu',e=>e.preventDefault());
 apply();localize();

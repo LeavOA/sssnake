@@ -23,7 +23,7 @@ Open **Sssnake.apk** on your device. If Android asks, allow your browser or file
 - Watch for the marked attack path. Only one foe can attack at once. A well-timed turn, jump or sprint can save you.
 - Ride a speed pad to catch a golden bunny. Collect treasure on spike pads while the spikes are down. Hold **Jump** to glide.
 - Keep chasing blue Pace birds. They match your speed, even during a sprint, until they tire out and stop to catch their breath.
-- Boss questions appear in large type. Turn on **Sound effects** to hear the English or Hebrew recordings. No device speech engine or voice download is needed.
+- Boss questions appear in large type. Turn on **Sound effects** to hear the questions and a short cheer for each correct answer, in English or Hebrew. No device speech engine or voice download is needed.
 - Defeat a boss to unlock its skin. Choose **New game** on your profile to start at level 1 with an unlocked skin. Your records and collection carry over.
 
 ## Run locally

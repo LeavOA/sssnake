@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const code=['words','game','prey','foes'].map(name=>readFileSync(new URL(`../web/${name}.js`,import.meta.url),'utf8')).join('\n');
-const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats}=runInNewContext(`
+const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,translate}=runInNewContext(`
   let seed=123;
   Math.random=()=> (seed=seed*16807%2147483647)/2147483647;
   ${code}
@@ -12,7 +12,8 @@ const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,c
     const q=question(stage,round);
     return {display:bossPrompt(q),clip:q.clip};
   }
-  ;({Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats})
+  ;({Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,
+    translate(lang,text) { language=lang;return tr(text); }})
 `);
 const events=[];
 const track=(...e)=>events.push(e);
@@ -191,6 +192,11 @@ for(const m of [2,3]) {
       assert.equal(clip,`${n}-${op==='+'?'plus':'times'}-${m}`);
     }
   }
+  for(const [clip,caption] of cheers) {
+    for(const lang of ['he','en']) assert.equal(lines.get(clip)[lang],translate(lang,caption));
+    clips.add(clip);
+  }
+  for(const clip of victoryCheers) clips.add(clip);
   assert.deepEqual(clips,new Set(lines.keys()));
   assert.equal(lines.get(askBoss('en',0).clip).en,'Eat the smaller number!');
   assert.equal(lines.get(askBoss('he',1).clip).he,'אכלו את המספר הגדול!');
@@ -476,6 +482,14 @@ for(const [x,y] of [[1,0],[0,1],[-1,0],[0,-1]]) {
   const resume=new Adventure(JSON.parse(JSON.stringify(p)),track);
   assert.equal(resume.x,g.x);assert.equal(resume.y,g.y);assert.equal(resume.holes.length,g.holes.length);
 }
+{
+  const g=arena(100);
+  g.p.stars=1;
+  const start=events.length;
+  g.damage(0,'Dodge the charge!');
+  assert.equal(g.p.stars,0);
+  assert.ok(!events.slice(start).some(([event])=>event==='star'),'losing a star must not trigger praise');
+}
 for(let i=1;i<=10;i++) {
   game.p.level=i*100-2; game.pickup({type:'+5'});
   assert.equal(game.p.level,i*100);assert.ok(game.boss,'no milestone skipped');
@@ -484,7 +498,9 @@ for(let i=1;i<=10;i++) {
     assert.equal(game.p.stars,round);assert.ok(game.boss,'resume pending encounter');
     const correct=game.answers.find(q=>q.n===game.challenge.answer),wrong=game.answers.find(q=>q!==correct);
     game.x=wrong.x;game.y=wrong.y;game.fight(.01);assert.equal(game.p.stars,round);
+    assert.equal(events.at(-1)[0],'miss');
     game.x=correct.x;game.y=correct.y;game.fight(.01);assert.equal(game.p.stars,(round+1)%3);
+    if(round<2) assert.equal(events.at(-1)[0],'star');
   }
   assert.equal(game.p.wins,i);assert.equal(events.at(-1)[0],'win');assert.equal(events.at(-1)[1],i);
   assert.equal(game.p.skin,0,'winning does not change the current skin');

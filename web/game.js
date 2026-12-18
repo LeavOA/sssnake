@@ -339,7 +339,7 @@ class Adventure {
     this.hurt=1.45; const p=this.p;
     this.endHunt();
     this.peaceUntil=this.time+3;
-    if(this.boss && !cut && p.stars) { p.stars--;this.round();this.event('star'); }
+    if(this.boss && !cut && p.stars) { p.stars--;this.round();this.event('lostStar'); }
     const loose=this.boss || this.finished ? 0 : p.level-Math.max(1,this.stage*100);
     const lost=Math.min(loose,25,cut ? Math.ceil(loose*(1-cut/this.body.length)) : Math.max(4,Math.ceil(loose*.18)));
     if(cut) {
@@ -397,7 +397,7 @@ class Adventure {
       }
       this.lastBite=this.time;
       p.stars++; this.burst(q,'#fff245',25); this.burst(b,'#ffca2c',18);
-      if(p.stars<3) { this.round(); this.event('star','Great!'); return; }
+      if(p.stars<3) { this.round(); this.event('star'); return; }
       p.stars=0; p.wins++; this.boss=null; p.exit=!this.finished; this.hurt=2;
       p.sightings={};
       this.newUnlock=p.wins>p.unlocked;

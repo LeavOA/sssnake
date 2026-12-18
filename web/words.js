@@ -133,6 +133,7 @@ const hebrew={
   'Break any gold wall!':'פרצו דרך כל קיר זהוב!',Exit:'יציאה',Pause:'השהיה',Sprint:'זינוק',Jump:'קפיצה',Glide:'דאייה',
   'Next bite':'הביס הבא','Eat the smaller number':'אכלו את המספר הקטן','Eat the bigger number':'אכלו את המספר הגדול',Find:'מצאו את',
   'Try the other one!':'נסו את השני!','Dodge the charge!':'התחמקו מההסתערות!','Great!':'כל הכבוד!',
+  'Correct!':'נכון!','Exactly!':'בדיוק!','Nice one!':'נהדר!','Excellent!':'מעולה!',
   'Spikes!':'קוצים!','Tail cut!':'הזנב נחתך!','Whoosh!':'וווש!','Smash!':'פרצתם!',
   Shield:'מגן',Magnet:'מגנט',Speed:'מהירות',Slow:'האטה','1000 MAX':'רמה מרבית 1000',
   'Buttercup Bowl':'עמק הנוריות','Lily Lagoon':'לגונת השושנים','Berry Orchard':'בוסתן הפירות','Mushroom Hollow':'עמק הפטריות',
@@ -150,6 +151,9 @@ function tr(key,name,number) {
   return text;
 }
 const mathText=value=>'\u2066'+value+'\u2069';
+
+const cheers=[['correct','Correct!'],['great','Great!'],['exactly','Exactly!'],['nice','Nice one!'],['excellent','Excellent!']];
+const victoryCheers=['you-did-it','fantastic'];
 
 function bossPrompt({prompt,answer}) {
   if(prompt==='Find') return tr(prompt)+' '+answer;
