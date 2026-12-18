@@ -10,7 +10,7 @@ const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,c
   function askBoss(lang,stage,round=0) {
     language=lang;
     const q=question(stage,round);
-    return {display:bossPrompt(q),speech:spokenPrompt(q)};
+    return {display:bossPrompt(q),clip:q.clip};
   }
   ;({Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats})
 `);
@@ -176,14 +176,31 @@ for(const m of [2,3]) {
   assert.equal(bird.effort,0);assert.ok(!bird.tired,'abandoned chases do not exhaust the bird');
 }
 {
-  assert.equal(askBoss('en',0).speech,'Eat the smaller number');
-  assert.equal(askBoss('he',1).speech,'אכלו את המספר הגדול');
-  assert.equal(askBoss('he',2).speech,'מצאו את 15');
-  assert.equal(askBoss('he',3).speech,'כמה זה 20 ועוד 5?');
-  assert.equal(askBoss('en',4).speech,'What is 25 times 2?');
-  assert.equal(askBoss('he',7).speech,'כמה זה 40 כפול 3?');
+  const lines=new Map(readFileSync(new URL('../tools/voices.tsv',import.meta.url),'utf8').trim().split(/\r?\n/).map(row=>{
+    const [key,en,he]=row.split('\t');
+    assert.ok(en && he,`Incomplete narration for ${key}`);
+    return [key,{en,he}];
+  }));
+  const clips=new Set();
+  for(let stage=0;stage<10;stage++) for(let round=0;round<3;round++) {
+    const {clip,display}=askBoss('en',stage,round);
+    clips.add(clip);
+    assert.equal(askBoss('he',stage,round).clip,clip);
+    if(display.includes('=')) {
+      const [,n,op,m]=display.match(/(\d+) ([+×]) (\d+)/);
+      assert.equal(clip,`${n}-${op==='+'?'plus':'times'}-${m}`);
+    }
+  }
+  assert.deepEqual(clips,new Set(lines.keys()));
+  assert.equal(lines.get(askBoss('en',0).clip).en,'Eat the smaller number!');
+  assert.equal(lines.get(askBoss('he',1).clip).he,'אכלו את המספר הגדול!');
+  assert.equal(askBoss('he',2).display,'מצאו את 15');
+  assert.equal(lines.get(askBoss('he',2).clip).he,'מצאו את חמש עשרה!');
+  assert.equal(lines.get(askBoss('he',3).clip).he,'כמה זה עשרים ועוד חמש?');
+  assert.equal(lines.get(askBoss('en',4).clip).en,'What is twenty-five times two?');
+  assert.equal(lines.get(askBoss('he',7).clip).he,'כמה זה ארבעים כפול שלוש?');
   assert.equal(askBoss('he',7).display,'\u206640 × 3 = ?\u2069');
-  assert.equal(askBoss('en',9,2).speech,'What is 60 times 3?');
+  assert.equal(lines.get(askBoss('en',9,2).clip).en,'What is sixty times three?');
 }
 {
   function encounter() {

@@ -2,6 +2,7 @@
 # Requires JDK 17+, zip, Android SDK platform 35 and build-tools 35.0.0.
 set -euo pipefail
 cd "$(dirname "$0")"
+bash tools/check-voices.sh
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 tools=${BUILD_TOOLS:-$sdk/build-tools/35.0.0}
 platform=${ANDROID_JAR:-$sdk/platforms/android-35/android.jar}

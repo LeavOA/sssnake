@@ -23,7 +23,7 @@ Open **Sssnake.apk** on your device. If Android asks, allow your browser or file
 - Watch for the marked attack path. Only one foe can attack at once. A well-timed turn, jump or sprint can save you.
 - Ride a speed pad to catch a golden bunny. Collect treasure on spike pads while the spikes are down. Hold **Jump** to glide.
 - Keep chasing blue Pace birds. They match your speed, even during a sprint, until they tire out and stop to catch their breath.
-- Boss questions appear in large type. With sound effects on, Android reads them aloud if an offline voice is installed for the selected language. If necessary, download English or Hebrew voice data in Android’s text-to-speech settings. Browser speech depends on available voices.
+- Boss questions appear in large type. Turn on **Sound effects** to hear the English or Hebrew recordings. No device speech engine or voice download is needed.
 - Defeat a boss to unlock its skin. Choose **New game** on your profile to start at level 1 with an unlocked skin. Your records and collection carry over.
 
 ## Run locally
@@ -31,6 +31,19 @@ Open **Sssnake.apk** on your device. If Android asks, allow your browser or file
 Serve `web/` with a static server, for example `python3 -m http.server 8080 --directory web`, then open <http://localhost:8080/>. Use touch or a mouse, or steer with the arrow keys, sprint with left Shift and jump with Space.
 
 Run `node tests/game.mjs` with Node.js 20 or later. To build locally, install JDK 17+, `zip`, Android SDK platform 35 and build-tools 35.0.0. Set `ANDROID_HOME` to the SDK directory and run `./build.sh`.
+
+### Regenerate the optional voice recordings
+
+The game plays the small mono Opus clips in `web/voice/` on demand. The APK and browser builds warn if the local model or recordings are missing, but still use any available clips. A missing line plays silently with the question still on screen. **Normal builds never download or run a model.**
+
+To change the narration, edit [the script](tools/voices.tsv) (clip ID, English, Hebrew). Install [uv](https://docs.astral.sh/uv/) and FFmpeg with `libopus`, then run from the repository root:
+
+```sh
+uv run tools/voices.py --download   # first run: fetch BlueV3 and render both languages
+uv run --offline tools/voices.py    # regenerate later using the cached tools and model
+```
+
+The first command downloads about 206 MB of [BlueV3 weights and pronunciation data](https://huggingface.co/notmax123/BlueV3-onnx) to `.bluetts/model/` (ignored by Git, outside the game). Review and commit the resulting `.ogg` files, not the model. For new questions, match the clip ID in `web/game.js` to a row in the script. End each line with punctuation and add any new Hebrew words to the pronunciation table in `tools/voices.py`. This keeps Hebrew stress explicit without downloading a separate 1.2 GB model.
 
 ## Publish an update
 
@@ -47,3 +60,5 @@ Signing uses the Actions secrets `SSSNAKE_KEYSTORE_BASE64` (base64-encoded PKCS#
 Sssnake’s original code and artwork are licensed under the [GNU General Public License, version 3 only](LICENSE) (`GPL-3.0-only`). The game is distributed without warranty. If you redistribute the APK, make the corresponding source available to recipients under GPLv3.
 
 The bundled [Fredoka](web/art/Fredoka-LICENSE.txt) and [Rubik](web/art/Rubik-LICENSE.txt) fonts retain their SIL Open Font License 1.1 terms. The [Microsoft emoji](web/art/emoji-LICENSE.txt) retain their MIT license.
+
+Narration was synthesized locally with [BlueTTS](https://github.com/maxmelichov/BlueTTS), using the [Shira voice](https://huggingface.co/notmax123/BlueV3-onnx/blob/main/LICENSES.md) derived from speaker 6548 of [LibriTTS-R](https://www.openslr.org/141/) (Koizumi et al., 2023, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)). The recordings are new performances of the game’s script, normalized and compressed. No model weights or reference recordings are shipped.

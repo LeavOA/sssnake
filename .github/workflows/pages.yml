@@ -9,6 +9,8 @@ on:
       - '.github/workflows/pages.yml'
       - '.github/screenshots.mjs'
       - 'tests/game.mjs'
+      - 'tools/check-voices.sh'
+      - 'tools/voices.tsv'
   workflow_dispatch:
 
 permissions:
@@ -34,6 +36,7 @@ jobs:
       - name: Test game and include license
         run: |
           node tests/game.mjs
+          bash tools/check-voices.sh
           cp LICENSE web/LICENSE
       - name: Capture README screenshots with Chrome
         run: |

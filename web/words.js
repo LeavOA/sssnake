@@ -155,10 +155,3 @@ function bossPrompt({prompt,answer}) {
   if(prompt==='Find') return tr(prompt)+' '+answer;
   return prompt.includes('=')?mathText(prompt):tr(prompt);
 }
-function spokenPrompt(challenge) {
-  const sum=/^(\d+) ([+×]) (\d+) = \?$/.exec(challenge.prompt);
-  if(!sum) return bossPrompt(challenge);
-  const [,left,op,right]=sum;
-  if(language==='he') return `כמה זה ${left} ${op==='+'?'ועוד':'כפול'} ${right}?`;
-  return `What is ${left} ${op==='+'?'plus':'times'} ${right}?`;
-}

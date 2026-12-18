@@ -119,16 +119,14 @@ function freshRun(p,skin) {
 function question(stage,round) {
   const mode = stage===9 ? [1,3,5][round] : [0,1,2,3,4,0,3,5,4][stage];
   const n = stage===0 ? 2+round*2 : (stage+round+1)*5;
-  let prompt,answer,other;
   switch(mode) {
-    case 0: prompt='Eat the smaller number'; answer=n; other=n+3; break;
-    case 1: prompt='Eat the bigger number'; answer=n+7; other=n; break;
-    case 2: prompt='Find'; answer=n; other=n+10; break;
-    case 3: prompt=n+' + 5 = ?'; answer=n+5; other=n+10; break;
-    case 4: prompt=n+' × 2 = ?'; answer=n*2; other=n+2; break;
-    case 5: prompt=n+' × 3 = ?'; answer=n*3; other=n+3; break;
+    case 0: return {prompt:'Eat the smaller number',clip:'smaller',answer:n,other:n+3};
+    case 1: return {prompt:'Eat the bigger number',clip:'bigger',answer:n+7,other:n};
+    case 2: return {prompt:'Find',clip:'find-'+n,answer:n,other:n+10};
+    case 3: return {prompt:n+' + 5 = ?',clip:n+'-plus-5',answer:n+5,other:n+10};
+    case 4: return {prompt:n+' × 2 = ?',clip:n+'-times-2',answer:n*2,other:n+2};
+    case 5: return {prompt:n+' × 3 = ?',clip:n+'-times-3',answer:n*3,other:n+3};
   }
-  return {prompt,answer,other};
 }
 // A flat bed, then a filling warning ring, then visibly raised spikes.
 function spike(time) { const t=time%5; return clamp(Math.min((t-3.25)*5,(5-t)*3),0,1); }

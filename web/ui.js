@@ -392,36 +392,23 @@ function pause() {
   $('#resume').onclick=resume;$('#quit').onclick=showHome;$('#wardrobe').onclick=()=>wardrobe(p,pause);$('#guide').onclick=()=>help(pause);$('#options').onclick=()=>options(pause);
 }
 function setText(el,value) { if(el.textContent!==value) el.textContent=value; }
-let announced=null;
+let announced=null,narrator;
 function silenceQuestion() {
   if(!announced) return;
   announced=null;
-  if(window.SssnakeVoice) window.SssnakeVoice.stop();
-  else if(window.speechSynthesis) {
-    speechSynthesis.removeEventListener('voiceschanged',readWebQuestion);
-    speechSynthesis.cancel();
-  }
-}
-function readWebQuestion() {
-  if(!announced) return;
-  const voices=speechSynthesis.getVoices();
-  if(!voices.length) {
-    speechSynthesis.addEventListener('voiceschanged',readWebQuestion);
-    return;
-  }
-  speechSynthesis.removeEventListener('voiceschanged',readWebQuestion);
-  const voice=voices.find(v=>v.lang.toLowerCase().split(/[-_]/)[0].replace(/^iw$/,'he')===language);
-  if(!voice) return;
-  const line=new SpeechSynthesisUtterance(spokenPrompt(announced));
-  line.voice=voice;line.lang=voice.lang;line.rate=.92;
-  speechSynthesis.speak(line);
+  narrator.pause();
 }
 function announceQuestion(challenge) {
   if(!playing || settings.muted || !settings.sound || challenge===announced) return;
   silenceQuestion();
   announced=challenge;
-  if(window.SssnakeVoice) window.SssnakeVoice.speak(spokenPrompt(challenge),language);
-  else if(window.speechSynthesis && window.SpeechSynthesisUtterance) readWebQuestion();
+  if(!narrator) narrator=new Audio();
+  narrator.src=`voice/${language}/${challenge.clip}.ogg`;
+  const playback=narrator.play();
+  // Older WebViews return void. Pausing an in-flight clip aborts its promise.
+  if(playback) playback.catch(error=>{
+    if(error.name!=='AbortError') console.warn('Boss recording unavailable:',challenge.clip,error.message);
+  });
 }
 function hud() {
   const g=game,p=g.p;

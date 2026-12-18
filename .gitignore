@@ -6,3 +6,4 @@
 *.p12
 *.password
 local.properties
+/.bluetts/
