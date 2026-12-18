@@ -20,7 +20,13 @@
       <button id="next" aria-label="More players" hidden>›</button>
     </div>
     <button class="addSmall" id="addPlayer">New player</button>
-    <button id="help"><img src="art/open_book.png" alt="">How to play</button>
+    <div class="homeLinks">
+      <button id="help"><img src="art/open_book.png" alt="">How to play</button>
+      <a id="android" href="https://github.com/LeavOA/sssnake/releases/latest/download/Sssnake.apk" hidden>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="none" d="M12 3v12m-5-5 5 5 5-5M3 16v4h18v-4"/></svg>
+        <span>Get Android app</span>
+      </a>
+    </div>
   </main>
   <section id="play" hidden>
     <canvas id="field" aria-label="Sssnake game. Drag to steer."></canvas>

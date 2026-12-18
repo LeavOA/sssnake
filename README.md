@@ -2,6 +2,8 @@
 
 An offline math adventure for Android tablets and phones. Steer a growing snake through ten connected zones, compare numbers to pick your next bite, and beat a boss every 100 levels. Play in English or Hebrew, with separate profiles and progress saved on the device.
 
+**[Play in your browser](https://leavoa.github.io/sssnake/)** · No installation or account needed. Progress is saved in this browser, separately from the Android app.
+
 **[Download Sssnake.apk](https://github.com/LeavOA/sssnake/releases/latest/download/Sssnake.apk)** · Android 6.0 or newer · [All releases](https://github.com/LeavOA/sssnake/releases)
  
 Scan with your phone or tablet to download the latest APK. No GitHub account needed.
@@ -29,6 +31,8 @@ Serve `web/` with a static server, for example `python3 -m http.server 8080 --di
 Run `node tests/game.mjs` with Node.js 20 or later. To build locally, install JDK 17+, `zip`, Android SDK platform 35 and build-tools 35.0.0. Set `ANDROID_HOME` to the SDK directory and run `./build.sh`.
 
 ## Publish an update
+
+GitHub Pages automatically publishes changes to `web/` on `main` after the game tests pass. To release a new Android build:
 
 1. Increase `android:versionCode` and set `android:versionName` in `android/AndroidManifest.xml`. Push the tested commit to `main`.
 2. Tag that commit with `v` followed by the version name, for example `git tag v1.3 && git push origin v1.3` for version `1.3`.

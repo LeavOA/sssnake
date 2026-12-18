@@ -87,6 +87,7 @@ function localize() {
     $('#'+id).setAttribute('aria-label',tr(key));
   }
   $('#help').innerHTML=img('open_book')+tr('How to play');
+  $('#android span').textContent=tr('Get Android app');
   $('#addPlayer').innerHTML=icon('add')+tr('New player');
   $('#storage').textContent=tr('Can’t save here. Progress will last only this session.');
   if(game) {$('#toast').hidden=true;hud();scene.draw(game,true);}
@@ -350,6 +351,7 @@ $('#sound').onclick=()=>{
   apply();save();
 };
 $('#addPlayer').onclick=()=>edit();
+$('#android').hidden=location.protocol!=='https:' && location.protocol!=='http:';
 $('#help').onclick=()=>help(dismiss);$('#pause').innerHTML=icon('pause');$('#pause').onclick=pause;$('#progress').onclick=pause;
 window.gameBack=()=>{ if(back) back();else if(playing) pause();else if(!shade.hidden) return true;else return false;return true; };
 window.addEventListener('keydown',e=>{

@@ -4,6 +4,7 @@ const hebrew={
   'Sssnake':'נחששש','Who’s playing?':'מי משחק עכשיו?',Sound:'צליל',Settings:'הגדרות',
   'Previous players':'שחקנים קודמים','More players':'עוד שחקנים','New player':'שחקן חדש',
   'How to play':'איך משחקים?',Play:'לשחק',Continue:'להמשיך',Back:'חזרה',Done:'סיום',
+  'Get Android app':'הורדה לאנדרואיד',
   'Drag to steer':'גוררים כדי לכוון','Eat smaller or equal numbers':'אוכלים מספרים קטנים יותר או שווים',
   'Touch anywhere and drag from that spot. Lift to keep going.':'נוגעים במסך וגוררים מאותה נקודה. כשמרימים את האצבע הנחש ממשיך לנוע.',
   'Eat and grow':'אוכלים וגדלים','Eat numbers up to yours. Bigger animals can charge!':'אוכלים מספרים עד המספר שלכם. חיות גדולות יותר עלולות להסתער!',
