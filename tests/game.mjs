@@ -109,6 +109,57 @@ for(const [first,last] of [[2,3],[3,2],[3,3],[2,2]]) {
   advance(g,85);assert.ok(g.x<g.limit-1);assert.equal(g.p.level,74,'wall deflection avoids a forced self-cut');
 }
 {
+  // Keep pushing outward, even as the runner moves. Tiny alternating changes
+  // in bearing must not make it change its mind about which way to bank.
+  for(const [sx,sy] of [[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]) {
+    for(const id of ['Runner','Ram','Bonus']) {
+      const g=arena(50),a=Math.atan2(sy,sx);
+      if(id==='Bonus') g.updateBonus(.01);
+      const q=id==='Bonus'?g.bonus:creature(g,id,45);
+      if(q.bonus) q.mode='escape';
+      const edge=g.limit-q.r;
+      q.x=sx*edge;q.y=sy*edge;
+      const x=q.x,y=q.y;
+      for(let i=0;i<90;i++) {
+        const angle=a+(i%2?.015:-.015);
+        g.x=q.x-3*Math.cos(angle);g.y=q.y-3*Math.sin(angle);g.angle=angle;
+        const before=q.a;
+        g.field(1/60);
+        assert.ok(Math.max(Math.abs(q.x),Math.abs(q.y))<=edge,`${id} stays inside the wall`);
+        if(i) assert.ok(Math.cos(q.a-before)>.8,`${id} holds its turn at ${sx},${sy} frame ${i}`);
+      }
+      assert.ok(Math.hypot(q.x-x,q.y-y)>3,`${id} keeps moving out of a corner`);
+    }
+  }
+}
+{
+  const g=arena(50),q=creature(g,'Runner',45);
+  q.x=g.limit-q.r-2;q.y=0;g.x=q.x-3;g.y=0;
+  g.field(1/60);
+  assert.ok(q.x>g.limit-q.r-2 && Math.abs(q.y)>.01,'banks before reaching the wall');
+}
+{
+  const g=arena(50),q=creature(g,'Runner',45);
+  q.x=g.limit-q.r;q.y=q.x-3;
+  for(let i=0;i<180;i++) {
+    const a=Math.PI/9+(i%2?.018:-.018),before=q.a;
+    g.x=q.x-3*Math.cos(a);g.y=q.y-3*Math.sin(a);g.angle=a;
+    g.field(1/60);
+    if(i) assert.ok(Math.cos(q.a-before)>.8,'a glancing approach curves back without reversing on exit');
+  }
+}
+{
+  const g=arena(100),b=g.boss;
+  g.x=g.y=g.limit-1.1;b.x=b.y=g.limit-6;b.t=3;
+  g.fight(1/60);
+  const x=b.x+b.remaining*Math.cos(b.a),y=b.y+b.remaining*Math.sin(b.a);
+  g.x=g.y=0;
+  for(let i=0;i<180 && b.mode!=='rest';i++) g.fight(1/60);
+  assert.ok(Math.hypot(b.x-x,b.y-y)<.001 && x<g.limit-1 && y<g.limit-1,'charge stops at the advertised point inside the corner');
+  g.fight(.1);
+  assert.ok(b.x<x && b.y<y,'boss backs clear before the next warning');
+}
+{
   const g=arena(15);g.pickup({type:'Shield'});g.damage(0,'hit');assert.equal(g.p.level,15);
   advance(g,550);g.damage(0,'hit');assert.ok(g.p.level<15,'shield expires');
   const m=arena(10);m.pickup({type:'Magnet'});food(m,8,0,3);m.field(.05);assert.ok(m.food[0].x<m.x+3);
@@ -554,7 +605,10 @@ for(const [x,y] of [[1,0],[0,1],[-1,0],[0,-1],[1,-1]]) {
   g.x=x*(g.limit-1.4);g.y=y*(g.limit-1.4);g.aim=g.angle=Math.atan2(y,x);
   g.dash();g.jump();
   for(let j=0;j<60;j++) {
+    const before=g.angle;
+    g.aim=Math.atan2(y,x);
     g.tick(1/60);
+    if(j) assert.ok(Math.cos(g.angle-before)>.85,'holding outward does not reverse the snake at the wall');
     assert.ok(Math.max(Math.abs(g.x),Math.abs(g.y))+g.radius<g.limit,'even gliding sprints stay inside');
     assert.equal(g.stage,9);
   }
@@ -635,6 +689,10 @@ assert.equal(restarted.p.skin,10);assert.equal(restarted.stage,0);
   assert.equal(g.bonus.drops,1,'bonus drops food on a three-second cadence');
   const snack=g.food.find(q=>q.bonusFood);
   assert.ok(snack && snack.value===5,'bonus trail food is worth five');
+  const drop=[g.bonus.x,g.bonus.y,0];
+  assert.deepEqual([snack.x,snack.y,snack.z],drop,'the trail starts on the ground at the drop point');
+  advance(g,12);
+  assert.deepEqual([snack.x,snack.y,snack.z],drop,'food stays put as the creature moves away');
   snack.x=g.x;snack.y=g.y;g.field(.01);
   assert.equal(g.p.level,55,'eating bonus food adds five levels');
   const creature=g.bonus;

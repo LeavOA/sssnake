@@ -27,9 +27,9 @@ function blossom(m,x,y,s,color) {
   }
   m.ell(0,0,.225,.1,.1,.07,'#ffb52a');
 }
-function grove(m,q) {
+function grove(m,q,k=1) {
   const zone=q.zone,[,,,,a,b]=biomes[zone];
-  m.frame(q.x,q.y,0,q.phase*.27,1);
+  m.frame(q.x,q.y,0,q.phase*.27,k);
   m.shadow(.26,-.06,1.68,1.21,.32);
   if(zone===1) {
     m.cyl(0,0,.05,1.19,1.17,.055,'#499eb5');
@@ -39,7 +39,7 @@ function grove(m,q) {
     for(const v of [-.46,.14]) {m.rod(-.58,v,.1,-.68,v,1.58,.046,'#54873e');m.ell(-.68,v,1.46,.105,.105,.37,'#ae5528');}
   } else if(zone===3) {
     for(let i=0;i<2;i++) {
-      m.frame(q.x+i*.86,q.y+i*.48,0,0,i?.53:1);
+      m.frame(q.x+i*.86*k,q.y+i*.48*k,0,0,k*(i?.53:1));
       m.ell(0,0,.65,.53,.54,.74,'#ffefbd');m.ell(0,0,1.36,1.1,1.07,.69,i?a:b);
       for(let j=0;j<4;j++) m.ell(.71*Math.cos(j*1.57),.71*Math.sin(j*1.57),1.86,.19,.18,.105,'#fff5cc');
     }
@@ -64,12 +64,12 @@ function grove(m,q) {
       if(zone===2) for(let j=0;j<5;j++) m.ell(1.1*Math.cos(j*1.3),1.1*Math.sin(j*1.3),2.26,.22,.22,.22,'#ed244a');
     }
   }
-  sprig(m,q.x+.7,q.y+.62,1.4,biomes[zone][3]);
-  blossom(m,q.x+.53,q.y+.75,1.24,'#fffddf');
+  sprig(m,q.x+.7*k,q.y+.62*k,1.4*k,biomes[zone][3]);
+  blossom(m,q.x+.53*k,q.y+.75*k,1.24*k,'#fffddf');
 }
-function tiles(m,q,time) {
-  if(q.type==='Grove') { grove(m,q);return; }
-  m.frame(q.x,q.y,0,q.type==='Arrows'?q.a:-Math.PI/4);
+function tiles(m,q,time,k=1) {
+  if(q.type==='Grove') { grove(m,q,k);return; }
+  m.frame(q.x,q.y,0,q.type==='Arrows'?q.a:-Math.PI/4,k);
   m.shadow(.05,0,1.3,1.13);
   if(q.type==='Spikes') {
     const phase=(time+q.phase)%5,amount=spike(phase);
@@ -114,20 +114,23 @@ function groundAccent(m,zone) {
     m.ell(0,0,.04,.14,.13,.09,'#e5dba7');m.ell(.28,.07,.02,.08,.09,.06,'#fbefbf');
   }
 }
-function landscape(m,g,visible) {
+function landscape(m,g,visible,zone=g.stage,wave=null) {
   const span=Math.ceil((m.w*.71+m.h*1.23)/m.scale)+4;
-  const half=cellSize/2,zone=g.stage,color=biomes[zone],rim=g.limit,extent=rim/cellSize;
+  const half=cellSize/2,color=biomes[zone],rim=g.limit,extent=rim/cellSize;
   for(let i=-extent;i<extent;i++) for(let j=-extent;j<extent;j++) {
     const x=(i+.5)*cellSize,y=(j+.5)*cellSize;if(!visible(x,y,half*1.42)) continue;
     const n=noise(i,j,11+zone);
     m.frame();m.floor(x,y,half+.002,half+.002,color[Math.floor(n*3)]);
     const u=x+(noise(i,j,13)-.5)*cellSize*.84,v=y+(noise(i,j,19)-.5)*cellSize*.84;
-    if(n<.23) blossom(m,u,v,.64+n,n<.11?'#fffde5':'#ffdd46');
-    else if(n<.76) sprig(m,u,v,.77+n*.4,color[3]);
-    if(zone===1 || zone===5) {
-      m.frame(x-3.2,y+2.4,0,.4);groundAccent(m,zone);
-    } else if(n>.55) {
-      m.frame(x+2.7,y-3.1);groundAccent(m,zone);
+    if(n<.76) {
+      const k=wave?wave.scale(u,v):1;
+      if(k && n<.23) blossom(m,u,v,k*(.64+n),n<.11?'#fffde5':'#ffdd46');
+      else if(k) sprig(m,u,v,k*(.77+n*.4),color[3]);
+    }
+    const water=zone===1 || zone===5;
+    if(water || n>.55) {
+      const ax=x+(water?-3.2:2.7),ay=y+(water?2.4:-3.1),k=wave?wave.scale(ax,ay):1;
+      if(k) {m.frame(ax,ay,0,water?.4:0,k);groundAccent(m,zone);}
     }
   }
   if(rim-Math.max(Math.abs(g.x),Math.abs(g.y))>span) return;

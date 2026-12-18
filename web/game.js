@@ -74,8 +74,28 @@ const habitats=zones.map((_,zone)=>{
   return {prey:prey.concat('Bolt'),wild:prey,foes};
 });
 const advantage=[[2,3],[3,5],[4,6],[6,9],[6,12]];
-function habitatContains(q,x,y) {
-  return Math.max(Math.abs(x),Math.abs(y))<=arenaRadius-q.r;
+function habitatContains(q,x,y,margin=0) {
+  return Math.max(Math.abs(x),Math.abs(y))<=arenaRadius-q.r-margin;
+}
+// Round off the corners of the steering boundary, not the physical wall.
+// Limit outward speed as clearance runs out. Keep the same way around the
+// perimeter when a moving target crosses the normal or pushes into a corner.
+function wallHeading(q,a,r,player=false,fromX=q.x,fromY=q.y) {
+  const inset=arenaRadius-r-4;
+  const x=fromX-clamp(fromX,-inset,inset),y=fromY-clamp(fromY,-inset,inset);
+  if(!x && !y) {q.wallTurn=0;return a;}
+  const d=Math.hypot(x,y),gap=4-d;
+  const limit=player?(gap-.52)/.96:(gap-1.05)/1.65;
+  if(limit>=1) {q.wallTurn=0;return a;}
+  const u=Math.cos(a),v=Math.sin(a),out=(x*u+y*v)/d,side=(x*v-y*u)/d;
+  if(out<=limit && (!q.wallTurn || side*q.wallTurn>=0 || out<-.35)) {
+    if(out<-.35) q.wallTurn=0;
+    return a;
+  }
+  if(!q.wallTurn) q.wallTurn=side<0?-1:1;
+  // If the old target is now behind us, peel away before following it.
+  const cap=limit-clamp(-side*q.wallTurn*2,0,1)*Math.max(0,limit+.36);
+  return Math.atan2(y,x)+q.wallTurn*Math.acos(Math.max(-.92,cap));
 }
 // The race lane always supplies its own Bolt; don't roll one away from a pad.
 function inhabitant(zone,roll,pick) {
@@ -162,8 +182,8 @@ class Adventure {
     initHunts(this);
     this.body=[];this.food=[];this.tiles=[];this.items=[];this.boss=this.bonus=null;
     this.cells=new Map();this.populateBody(true);
+    this.populateArena();
     if(player.level===this.target && !this.finished) this.startBoss();
-    else this.populateArena();
   }
   get factor() { return Math.sqrt((this.level-1)/999); }
   get radius() { return .53+.48*this.factor; }
@@ -251,7 +271,7 @@ class Adventure {
     q.r=sizeAt(q.n,kind);
   }
   stock(q) {
-    q.eaten=false;q.x=q.homeX;q.y=q.homeY;q.cool=q.z=q.surprise=0;
+    q.eaten=false;q.x=q.homeX;q.y=q.homeY;q.cool=q.z=q.surprise=q.wallTurn=q.recoverTurn=0;
     q.hidden=q.unreachable=q.scouted=q.stronger=false;
     const seen=this.p.sightings[q.key];
     if(seen) {
@@ -373,9 +393,12 @@ class Adventure {
   }
   startBoss() {
     this.endHunt();
-    this.cells.clear();this.food.length=this.tiles.length=this.items.length=this.coins.length=0;
+    // Freeze the outgoing field for the victory sweep. Only the boss and
+    // answers participate in the battle; no encounter timers keep running.
+    this.boss={x:this.x+(this.x>0?-5:5),y:this.y+(this.y>0?-5:5),a:0,t:1,mode:'rest',
+      stage:this.stage,tiles:this.tiles,items:this.items,food:this.food};
+    this.cells.clear();this.food=[];this.tiles=[];this.items=[];this.coins.length=0;
     this.bonus=null;this.effects={};this.p.multi=1;
-    this.boss={x:this.x+(this.x>0?-5:5),y:this.y+(this.y>0?-5:5),a:0,t:1,mode:'rest'};
     this.round();
   }
   round() {
@@ -389,11 +412,16 @@ class Adventure {
   fight(dt) {
     const b=this.boss,p=this.p;
     b.t+=dt;
-    if(b.mode==='rest' && b.t>2.8-this.stage*.1) {
-      b.mode='warn'; b.a=Math.atan2(this.y-b.y,this.x-b.x); b.t=0;
-      const u=Math.cos(b.a),v=Math.sin(b.a);
-      const edge=this.limit-1;
-      b.remaining=Math.min(13.5,u?(Math.sign(u)*edge-b.x)/u:Infinity,v?(Math.sign(v)*edge-b.y)/v:Infinity);
+    if(b.mode==='rest') {
+      // Back off during the pause, never while a charge is marked or underway.
+      const clear=this.limit-4;
+      b.x+=clamp(clamp(b.x,-clear,clear)-b.x,-dt*2,dt*2);
+      b.y+=clamp(clamp(b.y,-clear,clear)-b.y,-dt*2,dt*2);
+      if(b.t>2.8-this.stage*.1) {
+        b.mode='warn'; b.a=Math.atan2(this.y-b.y,this.x-b.x); b.t=0;
+        const u=Math.cos(b.a),v=Math.sin(b.a),edge=this.limit-1.8;
+        b.remaining=Math.min(13.5,u?(Math.sign(u)*edge-b.x)/u:Infinity,v?(Math.sign(v)*edge-b.y)/v:Infinity);
+      }
     } else if(b.mode==='warn' && b.t>1.55-this.stage*.055) {
       b.mode='charge'; b.t=0;
     } else if(b.mode==='charge') {
@@ -422,28 +450,19 @@ class Adventure {
       this.newUnlock=p.wins>p.unlocked;
       p.unlocked=Math.max(p.unlocked,p.wins);
       this.checkpoint();
-      this.event('win',p.wins); return;
+      this.event('win',p.wins,b); return;
     }
   }
   endHunt() { endHunt(this); }
   flee(q,d,dt) {
     if(q.surprise>0) {q.surprise=Math.max(0,q.surprise-dt);return;}
-    if(d<4.8) {
-      q.a=Math.atan2(q.y-this.y,q.x-this.x);
-      const step=this.pace*.77*dt;
-      for(const turn of escapeTurns) {
-        const a=q.a+turn,x=q.x+step*Math.cos(a),y=q.y+step*Math.sin(a);
-        if(habitatContains(q,x,y)) {q.x=x;q.y=y;q.a=a;break;}
-      }
-    }
+    if(d<4.8) preyWalk(q,Math.atan2(q.y-this.y,q.x-this.x),this.pace*.77*dt);
   }
   drift(q,dt) {
     if(!q.stronger && q.art!=='Bolt') resetPrey(q);
     const dx=q.homeX-q.x,dy=q.homeY-q.y;
-    if(dx*dx+dy*dy>1.5) q.a=Math.atan2(dy,dx);
-    else q.a+=dt*Math.sin(this.time+q.phase);
-    const x=q.x+Math.cos(q.a)*dt*.6,y=q.y+Math.sin(q.a)*dt*.6;
-    if(habitatContains(q,x,y)) {q.x=x;q.y=y;}
+    const a=dx*dx+dy*dy>1.5?Math.atan2(dy,dx):q.a+dt*Math.sin(this.time+q.phase);
+    preyWalk(q,a,dt*.6);
   }
   updateBonus(dt) {
     const stage=this.stage,threshold=stage*100+50;
@@ -472,22 +491,21 @@ class Adventure {
     if(q.mode==='arrive' && d<5.4) {q.mode='escape';q.dropTime=0;}
     if(q.mode==='escape' && d>20) q.mode='depart';
     if(q.mode==='depart') {
-      q.a=Math.atan2(-dy,-dx)+wobble;
       const fly=this.stage>=8,burrow=this.stage>=3&&this.stage<7;
-      q.x+=Math.cos(q.a)*this.pace*dt;q.y+=Math.sin(q.a)*this.pace*dt;
+      preyWalk(q,Math.atan2(-dy,-dx)+wobble,this.pace*dt);
       q.z=fly?1.5+.45*Math.sin(q.age*5):burrow?-.25:0;
-      if(d>25 || q.age>48 || !habitatContains(q,q.x,q.y)) {this.food.splice(this.food.indexOf(q),1);this.bonus=null;return;}
+      if(d>25 || q.age>48) {this.food.splice(this.food.indexOf(q),1);this.bonus=null;return;}
     } else {
-      q.a=q.mode==='arrive'?toward+wobble*.28:toward+Math.PI+wobble;
+      const heading=q.mode==='arrive'?toward+wobble*.28:toward+Math.PI+wobble;
       const fly=this.stage>=8,burrow=this.stage>=3&&this.stage<7;
       q.z=fly?1.05+.28*Math.sin(q.age*5):burrow&&q.mode==='arrive'?.25*Math.sin(q.age*4):0;
       const speed=this.pace*(q.mode==='arrive'?1.05:1.22)*(1+rank*.38);
-      preyWalk(q,q.a,speed*dt);
+      preyWalk(q,heading,speed*dt);
       if(q.mode==='escape' && q.dropTime>=3 && q.drops<10) {
         q.dropTime%=3;q.drops++;
         const type=q.treats[Math.floor(noise(q.drops,this.stage,Math.floor(this.p.id)%997)*q.treats.length)];
         const art=type==='carrot'?'carrot':type==='rainbow'?'rainbow':type==='Apropo'?'apropo':type==='Bisli'?'bisli':type==='Bamba'?'bamba':'bonusSnack';
-        const food={x:q.x,y:q.y,homeX:q.x,homeY:q.y,zone:this.stage,art,type,
+        const food={x:q.x,y:q.y,z:0,homeX:q.x,homeY:q.y,zone:this.stage,art,type,
           kind:0,n:this.p.level,r:sizeAt(this.p.level,0),value:5,a:0,phase:q.phase,
           scouted:true,bonusFood:true,hidden:false,unreachable:false};
         food.list=this.food;this.food.push(food);
@@ -587,15 +605,6 @@ class Adventure {
       }
     }
   }
-  walls() {
-    const edge=this.limit-this.radius-.22;
-    if(Math.abs(this.x)<=edge && Math.abs(this.y)<=edge) return;
-    let u=Math.cos(this.angle),v=Math.sin(this.angle);
-    if(Math.abs(this.x)>edge) {u=-Math.sign(this.x)*.28;v=Math.sign(v||1);}
-    if(Math.abs(this.y)>edge) {v=-Math.sign(this.y)*.28;u=Math.sign(u||1);}
-    this.aim=this.angle=Math.atan2(v,u);this.tailGrace=.95;
-    this.x=clamp(this.x,-edge,edge);this.y=clamp(this.y,-edge,edge);
-  }
   tick(dt) {
     this.time+=dt; this.hurt-=dt; this.flash-=dt; this.tailGrace-=dt;
     for(let i=this.particles.length-1;i>=0;i--) {
@@ -612,10 +621,15 @@ class Adventure {
     }
     const diff=this.aim-this.angle, turn=dt*(this.effects.Speed?8:6.3);
     const steering=clamp(Math.atan2(Math.sin(diff),Math.cos(diff)),-turn,turn);
-    this.angle+=steering;
-    const speed=this.speed,step=dt*speed;
-    this.x+=Math.cos(this.angle)*step; this.y+=Math.sin(this.angle)*step;
-    this.walls();
+    const requested=this.angle+steering,r=this.radius+.22,banking=this.wallTurn;
+    this.angle=wallHeading(this,requested,r,true);
+    if(this.angle!==requested) {
+      this.aim=this.angle;
+      if(!banking) this.tailGrace=.95;
+    }
+    const speed=this.speed,step=dt*speed,edge=this.limit-r;
+    this.x=clamp(this.x+Math.cos(this.angle)*step,-edge,edge);
+    this.y=clamp(this.y+Math.sin(this.angle)*step,-edge,edge);
     this.level+=(this.p.level-this.level)*Math.min(1,dt*4);
     if(Math.abs(this.p.level-this.level)<.01) this.level=this.p.level;
     if(this.hurt<.6) this.populateBody();

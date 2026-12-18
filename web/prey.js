@@ -16,19 +16,42 @@ function preyAngle(a) { return Math.atan2(Math.sin(a),Math.cos(a)); }
 function preyLane(q,a,len,fromX=q.x,fromY=q.y) {
   for(let i=0;i<4;i++) {
     const b=a+(i===3?Math.PI:escapeTurns[i]),x=fromX+len*Math.cos(b),y=fromY+len*Math.sin(b);
-    if(habitatContains(q,x,y)) return b;
+    if(habitatContains(q,x,y,.75)) return b;
   }
-  return null;
+  // At a corner all four cardinal candidates can graze one of the walls.
+  const inward=Math.atan2(-fromY,-fromX);
+  return habitatContains(q,fromX+len*Math.cos(inward),fromY+len*Math.sin(inward),.75)?inward:null;
 }
 function preyWalk(q,a,len) {
-  const lane=preyLane(q,a,len);
-  if(lane===null) return;
-  q.a=lane;q.x+=len*Math.cos(lane);q.y+=len*Math.sin(lane);
+  const turn=q.wallTurn;
+  let heading=wallHeading(q,a,q.r);
+  // After rounding a corner the original target may be directly behind us.
+  // Curve back over distance instead of snapping through a half-turn.
+  if(q.wallTurn) q.recoverTurn=0;
+  else if(turn || q.recoverTurn) {
+    const diff=preyAngle(heading-q.a),step=len*1.45;
+    if(Math.abs(diff)>step) {
+      const side=Math.abs(diff)>2.85?(turn || q.recoverTurn):Math.sign(diff);
+      const next=q.a+side*step;
+      if(habitatContains(q,q.x+len*Math.cos(next),q.y+len*Math.sin(next))) {
+        heading=next;q.recoverTurn=side;
+      } else q.recoverTurn=0;
+    } else q.recoverTurn=0;
+  }
+  q.a=heading;q.x+=len*Math.cos(heading);q.y+=len*Math.sin(heading);
 }
 function preyToward(q,x,y,len) {
   const dx=x-q.x,dy=y-q.y,d=Math.hypot(dx,dy);
-  if(d>0) preyWalk(q,Math.atan2(dy,dx),Math.min(len,d));
-  return d<=len && Math.abs(x-q.x)+Math.abs(y-q.y)<.001;
+  if(!habitatContains(q,x,y)) {
+    preyWalk(q,Math.atan2(dy,dx),len);
+    return false;
+  }
+  // A checked waypoint is reachable along the entire straight segment.
+  q.wallTurn=q.recoverTurn=0;
+  if(d>0) q.a=Math.atan2(dy,dx);
+  if(d<=len) {q.x=x;q.y=y;return true;}
+  q.x+=dx*len/d;q.y+=dy*len/d;
+  return false;
 }
 function preyMark(q,a,len) {
   const lane=preyLane(q,a,len);
@@ -311,14 +334,20 @@ function mirrorMink(g,q,d,dt,speed) {
     preyToward(q,g.x+4.2*Math.cos(g.angle),g.y+4.2*Math.sin(g.angle),dt*(speed+6.5));
     return;
   }
-  q.heading=g.angle;q.seam=g.angle+(q.rank>1?q.flip*.31:0);
-  const x=g.x-q.flip*4.1*Math.sin(q.seam),y=g.y+q.flip*4.1*Math.cos(q.seam);
-  if(!habitatContains(q,x,y)) {q.flip=-q.flip;return;}
-  if(preyToward(q,x,y,dt*(speed+6.5))) preyMode(q,'mirror');
+  q.heading=g.angle;
+  for(let i=0;i<2;i++) {
+    const side=i?-q.flip:q.flip,seam=g.angle+(q.rank>1?side*.31:0);
+    const x=g.x-side*4.1*Math.sin(seam),y=g.y+side*4.1*Math.cos(seam);
+    if(!habitatContains(q,x,y,.6)) continue;
+    q.flip=side;q.seam=seam;
+    if(preyToward(q,x,y,dt*(speed+6.5))) preyMode(q,'mirror');
+    return;
+  }
+  preyWalk(q,Math.atan2(-q.y,-q.x),dt*speed);
 }
 // Leave clearance for the entire circuit, even at a habitat corner.
 function preyHub(q,rx,ry) {
-  const outer=arenaRadius-q.r;
+  const outer=arenaRadius-q.r-1;
   q.hubX=clamp(q.homeX,rx-outer,outer-rx);
   q.hubY=clamp(q.homeY,ry-outer,outer-ry);
 }
@@ -361,8 +390,10 @@ function hitchRide(g,q,d,dt,speed) {
   const hold=q.rank>=3?.23:0;
   const lead=q.mode==='ride'?Math.max(0,arc-hold)*2.9+(q.returnTurn?.66:0):0;
   const side=q.flip*(g.radius+q.r+.5),x=g.x+u*(lead-.62)-v*side,y=g.y+v*(lead-.62)+u*side;
-  if(!habitatContains(q,x,y)) {
-    q.flip=-q.flip;q.signal=0;preyMode(q,'pace');return;
+  if(!habitatContains(q,x,y,.6)) {
+    if(habitatContains(q,x+2*v*side,y-2*u*side,.6)) q.flip=-q.flip;
+    else preyWalk(q,Math.atan2(-q.y,-q.x),dt*speed);
+    q.signal=0;preyMode(q,'pace');return;
   }
   if(q.mode==='pace') {
     if(Math.abs(preyAngle(g.angle-q.heading))>.21) {q.heading=g.angle;q.age=0;}

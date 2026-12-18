@@ -51,7 +51,7 @@ function foeClear(g,q,a,b) {
   const landing=foeLanding(q);
   // Only landing marks have to fit entirely on screen. A crossing stripe
   // may continue off the screen after it has crossed the player's path.
-  return habitatContains(q,b.x,b.y) && Math.hypot(b.x-q.homeX,b.y-q.homeY)<=15 &&
+  return habitatContains(q,b.x,b.y,.42) && Math.hypot(b.x-q.homeX,b.y-q.homeY)<=15 &&
     (!landing || g.inView(b.x,b.y)) && !foeObstacle(g,q,landing?b:a,b);
 }
 const waveHalfGap=1.05,waveLimit=11,waveSpeed=8;
@@ -308,11 +308,9 @@ function foeAim(g,q,d,delay=0) {
     const ahead=Math.min(d*.52,g.pace*.58),angle=g.angle+clamp(g.turnRate*.2,-.55,.55);
     x+=ahead*Math.cos(angle);y+=ahead*Math.sin(angle);
   }
-  if(delay) {
-    const run=g.pace*.84*delay;
-    x-=run*Math.cos(q.a);y-=run*Math.sin(q.a);
-  }
-  return Math.atan2(y,x);
+  // Plan the bank from the end of the current beat, before drawing the tell.
+  const run=g.pace*.84*delay,dx=run*Math.cos(q.a),dy=run*Math.sin(q.a);
+  return wallHeading(q,Math.atan2(y-dy,x-dx),q.r,false,q.x+dx,q.y+dy);
 }
 function foeTurning(q) {
   return q.rank>1 && q.acting && !q.path && q.beat<=turnPreview && q.chase>q.beat;
@@ -328,7 +326,8 @@ function foePursue(g,q,d,dt) {
   }
   if(q.rank===1) {
     const diff=Math.atan2(g.y-q.y,g.x-q.x)-q.a;
-    q.a+=clamp(Math.atan2(Math.sin(diff),Math.cos(diff)),-2.6*dt,2.6*dt);
+    const a=q.a+clamp(Math.atan2(Math.sin(diff),Math.cos(diff)),-2.6*dt,2.6*dt);
+    q.a=wallHeading(q,a,q.r);
   } else {
     // Commit before turning. The gold arrow cannot follow a last-second dodge.
     if(q.beat<=0) {q.a=q.intent;q.beat+=headingBeat;}
@@ -409,11 +408,7 @@ function hunt(g,q,d,dt) {
       resetFoe(q);q.cool=.42;
     }
     // A returning animal never walks into the player after its warning ends.
-    if(art!=='Clock' && home>.1 && d>5) {
-      const a=Math.atan2(q.homeY-q.y,q.homeX-q.x),step=dt*2.2;
-      const x=q.x+step*Math.cos(a),y=q.y+step*Math.sin(a);
-      if(habitatContains(q,x,y)) {q.a=a;q.x=x;q.y=y;}
-    }
+    if(art!=='Clock' && home>.1 && d>5) preyToward(q,q.homeX,q.homeY,dt*2.2);
     return;
   }
   q.timeout-=dt;

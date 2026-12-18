@@ -372,8 +372,8 @@ function wardrobe(p,close,choosing=false) {
     profiles[profiles.indexOf(p)]=next;start(next);
   };
 }
-const crossfade=$('#crossfade');
-async function victory(i) {
+const levelChange=$('#levelChange');
+function victory(i,old) {
   stop();
   $('#toast').hidden=true;
   if(game.finished) {
@@ -383,19 +383,30 @@ async function victory(i) {
     if(audio && settings.music && !settings.muted) finaleMusic(audio);
     return;
   }
-  // Commit the reward first. Keep the last battle frame until the iris covers it.
-  save();
-  crossfade.firstElementChild.textContent=tr('Moving to the next level!');
-  crossfade.lastElementChild.textContent=tr(zones[game.stage]);
-  crossfade.hidden=false;
+  // Persist the win before animating. Neither game time nor the leaderboard
+  // clock advances until the player steers again.
+  save();hud();
+  play.classList.add('changing');
+  levelChange.firstElementChild.textContent=tr('Moving to the next level!');
+  levelChange.lastElementChild.textContent=tr(zones[game.stage]);
+  levelChange.hidden=false;
   const calm=settings.calm || matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const frames=calm?{opacity:[0,1]}:{clipPath:['circle(0% at 50% 54%)','circle(80% at 50% 54%)']};
-  await crossfade.animate(frames,{duration:calm?120:460,easing:'ease-in-out'}).finished;
-  hud();scene.draw(game,true);
-  await crossfade.animate(frames,{direction:'reverse',delay:1250,duration:calm?120:480,easing:'ease-in-out'}).finished;
-  crossfade.hidden=true;
-  dialog(game.newUnlock?'New skin!':'Boss beaten!',`<img class="reward" src="${preview(i)}" alt=""><h2>${tr(skins[i][0])}</h2><p class="perk">${tr(perks[i])}</p>${game.newUnlock?`<p>${tr('Available when you start a new game.')}</p>`:''}${button('continue','Continue')}`,null);
-  $('#continue').onclick=resume;
+  const wave=new BiomeWave(scene,old,calm),start=performance.now();
+  function sweep(now) {
+    const p=clamp((now-start)/(calm?1650:3450),0,1);
+    if(p<1) {
+      levelChange.style.opacity=Math.min(1,p*10,(1-p)*8);
+      wave.draw(game,p);
+      requestAnimationFrame(sweep);
+      return;
+    }
+    play.classList.remove('changing');
+    levelChange.hidden=true;
+    game.particles.length=0;game.lastBite=-Infinity;game.gape=0;
+    resume();
+    $('#hint').insertAdjacentHTML('afterbegin',`<div class="unlock"><img src="${preview(i)}" alt=""><div><strong>${tr(game.newUnlock?'New skin!':'Boss beaten!')} ${tr(skins[i][0])}</strong>${tr(perks[i])}${game.newUnlock?`<br><small>${tr('Available when you start a new game.')}</small>`:''}</div></div>`);
+  }
+  requestAnimationFrame(sweep);
 }
 let nextCheer=Math.floor(Math.random()*cheers.length);
 function gameEvent(type,text,base) {
@@ -409,7 +420,7 @@ function gameEvent(type,text,base) {
   }
   if(type==='win') {
     [523,659,784,1047,1319].forEach((f,i)=>note(f,.42,i*.12));
-    victory(text);
+    victory(text,base);
     playVoice(victoryCheers[(text-1)%victoryCheers.length]);
     return;
   }
@@ -574,7 +585,7 @@ $('#addPlayer').onclick=()=>edit();
 $('#leaders').onclick=()=>showLeaderboard(dismiss);
 $('#android').hidden=location.protocol!=='https:' && location.protocol!=='http:';
 $('#help').onclick=()=>help(dismiss);$('#pause').innerHTML=icon('pause');$('#pause').onclick=pause;$('#progress').onclick=pause;
-window.gameBack=()=>{ if(!crossfade.hidden) return true;if(back) back();else if(playing) pause();else if(!shade.hidden) return true;else return false;return true; };
+window.gameBack=()=>{ if(!levelChange.hidden) return true;if(back) back();else if(playing) pause();else if(!shade.hidden) return true;else return false;return true; };
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape') { window.gameBack(); return; }
   if(!playing) return;
