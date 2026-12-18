@@ -10,15 +10,17 @@ Scan with your phone or tablet to download the latest APK. No GitHub account nee
  
 <a href="https://github.com/LeavOA/sssnake/releases/latest/download/Sssnake.apk"><img src="screenshots/download.png" width="245" alt="QR code to download the latest Sssnake APK"></a>
 
-| Choose a player | Chase a Bolt bunny |
-| --- | --- |
-| ![Two player profiles and a new player card on a landscape tablet](screenshots/profiles.png) | ![A level 2 snake approaching a speed pad and a level 1 golden bunny](screenshots/chase.png) |
+| Choose a player | Chase a Pace Bird | Meet the wildlife |
+| --- | --- | --- |
+| ![Two player profiles on a tablet](https://leavoa.github.io/sssnake/screenshots/profiles.png) | ![Chasing a blue Pace Bird in Buttercup Bowl](https://leavoa.github.io/sssnake/screenshots/chase.png) | ![The Dragon Peak wildlife guide](https://leavoa.github.io/sssnake/screenshots/wildlife.png) |
 
 ## Play
 
 Open **Sssnake.apk** on your device. If Android asks, allow your browser or file manager to install the app. To update, scan the same code and open the new APK.
 
-- Touch anywhere and drag to steer. Eat numbers equal to or smaller than yours. Bigger snakes may chase you, but they tire out.
+- Touch anywhere and drag to steer. Eat numbers equal to or smaller than yours. The gold **+** shows how much you’ll grow. Match a hunter’s number and it turns and flees!
+- Open **How to play** to browse each zone’s wildlife. Try looking away from a shy mouse, riding alongside a gecko or steering straight to freeze a clockwork pangolin.
+- Watch for the marked attack path. Only one foe can attack at once. A well-timed turn, jump or sprint can save you.
 - Ride a speed pad to catch a golden bunny. Collect treasure on spike pads while the spikes are down. Hold **Jump** to glide.
 - Keep chasing blue Pace birds. They match your speed, even during a sprint, until they tire out and stop to catch their breath.
 - Boss questions appear in large type. With sound effects on, Android reads them aloud if an offline voice is installed for the selected language. If necessary, download English or Hebrew voice data in Android’s text-to-speech settings. Browser speech depends on available voices.
@@ -32,7 +34,7 @@ Run `node tests/game.mjs` with Node.js 20 or later. To build locally, install JD
 
 ## Publish an update
 
-GitHub Pages automatically publishes changes to `web/` on `main` after the game tests pass. To release a new Android build:
+GitHub Pages automatically publishes changes to `web/` on `main` after the game tests pass. The same workflow plays the game in Chrome and refreshes the screenshots above. To release a new Android build:
 
 1. Increase `android:versionCode` and set `android:versionName` in `android/AndroidManifest.xml`. Push the tested commit to `main`.
 2. Tag that commit with `v` followed by the version name, for example `git tag v1.3 && git push origin v1.3` for version `1.3`.

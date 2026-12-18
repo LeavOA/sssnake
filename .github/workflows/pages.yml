@@ -7,6 +7,8 @@ on:
       - 'web/**'
       - 'LICENSE'
       - '.github/workflows/pages.yml'
+      - '.github/screenshots.mjs'
+      - 'tests/game.mjs'
   workflow_dispatch:
 
 permissions:
@@ -33,6 +35,11 @@ jobs:
         run: |
           node tests/game.mjs
           cp LICENSE web/LICENSE
+      - name: Capture README screenshots with Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/capture" --no-package-lock --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+          cp .github/screenshots.mjs "$RUNNER_TEMP/capture/"
+          CHROME_BIN="$(command -v google-chrome)" node "$RUNNER_TEMP/capture/screenshots.mjs" web/screenshots
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: web

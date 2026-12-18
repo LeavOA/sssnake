@@ -34,6 +34,22 @@ function previewModel(skin,type) {
   }
   m.flush();return canvas.toDataURL();
 }
+const wildlifePortraits=new Map();
+function wildlifeImage(id,rank=1) {
+  const key=id+rank;
+  if(wildlifePortraits.has(key)) return wildlifePortraits.get(key);
+  if(!studio) studio=new Solids(document.createElement('canvas'),true);
+  const m=studio,canvas=m.canvas,kind=wildlife[id].kind;
+  const q={art:id,kind,rank,r:1,phase:0,a:0,effort:0,tired:0,z:0,surprise:0};
+  canvas.width=144;canvas.height=124;
+  m.begin(0,0,144,124,34);
+  m.frame(0,0,-.96,-.05);
+  if(kind===3) foeBody(m,q,0,false);else preyBody(m,q,0);
+  m.flush();
+  const src=canvas.toDataURL();
+  wildlifePortraits.set(key,src);
+  return src;
+}
 function skinPreview(skin){return previewModel(skin,null);}
 const badges={};
 function pickupImage(type){return badges[type]||(badges[type]=previewModel(0,type));}
@@ -87,6 +103,7 @@ class Scene {
   Y(x,y,z=0){return this.h*.54+((x-this.game.x)+(y-this.game.y)-2*z)*isoY*this.s;}
   draw(g,still) {
     this.game=g;
+    g.view=this;
     const c=this.c,w=this.w,h=this.h,t=still?0:g.time,m=this.m;
     const s=this.s=Math.min(w/12.4,h/10.7,98)/(1+g.factor*.53);
     c.clearRect(0,0,w,h);m.begin(g.x,g.y,w,h,s);
@@ -125,7 +142,7 @@ class Scene {
     for(const q of g.food) {
       if(g.boss && q.zone<=g.stage) continue;
       const safe=q.n<=g.p.level,r=q.r;
-      if(best && safe && !g.p.exit && q.zone<=g.stage) {
+      if(best && safe && !q.hidden && !g.p.exit && q.zone<=g.stage) {
         const x=this.X(q.x,q.y),y=this.Y(q.x,q.y,r);
         if(x>25 && x<w-25 && y>110 && y<h-80) best=0;
         else {
@@ -133,31 +150,36 @@ class Scene {
           if(d<best) {best=d;nearest=q;}
         }
       }
-      if(!this.visible(q.x,q.y,2.8)) continue;
-      if(q.wind>0) warning(m,q,q.kind===3?4.8:3.55,r);
-      if(q===g.hunter) {
-        const width=q.alert>0?1.35+q.alert:1.28;
-        ring(m,q.x,q.y,.08,r*width,'#f43935');
-      }
+      const active=q===g.hunter;
+      if(!active && !this.visible(q.x,q.y,3.5)) continue;
+      if(q.kind===3) {
+        foeCues(m,g,q,t);
+        if(active && !q.hidden) ring(m,q.x,q.y,.08,r*(q.alert>0?1.35+q.alert:1.28),'#f43935');
+      } else if(safe && q.kind && q.art!=='Bolt') preyCues(m,g,q,t);
+      if(q.hidden) continue;
       m.frame(q.x,q.y);m.shadow(.09,-.02,r*1.38,r*1.23,.32);
-      const hop=q.kind===2 && !(q.tired>0)?.23*Math.max(0,Math.sin(t*6+q.phase)):0;
-      const yaw=q.kind?q.a:.45;
-      if(q.art==='snake') this.rival(q,-1,r,t,6+Math.floor(q.zone/3));
-      else {
-        m.frame(q.x,q.y,hop,yaw,r);
-        if(q.art==='Runner') runnerBird(m,q,t);
-        else if(q.art==='Bolt') boltBunny(m,t);
-        else preyModel(m,q.art,t+q.phase);
-      }
+      const jump=q.surprise>0 && !still?.69*Math.sin(Math.PI*q.surprise/.85):0;
+      const hop=q.z+jump+(q.art==='Bolt'?.2*Math.max(0,Math.sin(t*12)):0);
+      m.frame(q.x,q.y,hop,q.kind?q.a:.45,r);
+      if(q.kind===3) foeBody(m,q,t,active);
+      else if(q.kind) preyBody(m,q,t);
+      else preyModel(m,q.art,t+q.phase);
       if(q.zone>g.stage) continue;
       const x=this.X(q.x,q.y),size=Math.max(15,s*.36);
-      const y=this.Y(q.x,q.y,r*(q.art==='bunny'||q.art==='Bolt'||q.art==='Runner'?2.98:2.55)+hop)-size*.69;
+      const y=this.Y(q.x,q.y,r*(q.kind?2.94:2.55)+hop)-size*.69;
       if(q.art==='Runner' && (q.effort>0 || q.tired>0)) {
         const width=Math.max(32,r*s*1.8),top=y-size-9;
         c.fillStyle=ink;c.fillRect(x-width/2-2,top-2,width+4,9);
         c.fillStyle=q.tired>0?'#95faff':q.effort>2?'#ff973d':'#ffea5e';
         c.fillRect(x-width/2,top,width*(q.tired>0?1-q.tired/restTime:1-q.effort/pursuitTime),5);
       }
+      // The large number is always the comparison. Gold +N is the bite value.
+      const gain=g.biteValue(q);
+      if(gain>1) {
+        const dx=size*(.34*String(q.n).length+(safe?1.12:1.68));
+        label(c,'+'+gain,x+dx,y,Math.max(12,size*.74),'#ffe869','#623915',3.5);
+      }
+      if(q.surprise>0) label(c,'!',x,y-size*1.45,size*1.36,'#ffef67','#8c341d');
       if(safe) label(c,String(q.n),x,y,size,cream,'#135840',Math.max(4,size*.27));
       else {
         pill(c,String(q.n),x,y,size,q.wind>0?'#ff422c':'#c4314d',cream,'#fff3cf');
@@ -189,13 +211,10 @@ class Scene {
       const k=r*(.78-.48*i/count);
       m.frame(x,y);m.shadow(0,0,k*1.4,k*1.4,.24);
       m.frame(x,y,0,q.a,k);
-      if(skin<0) {
-        m.ell(0,0,.92,1,1,.92,i%3?'#c32c4f':'#72244a');
-        if(i%3) m.ell(0,0,1.66,.41,.53,.24,'#ffac45');
-      } else snakeScale(m,skin,i%2===0);
+      snakeScale(m,skin,i%2===0);
     }
     m.frame(q.x,q.y,0,q.a,r);
-    if(skin<0) hunterHead(m,q===this.game.hunter);else snakeHead(m,skin,t);
+    snakeHead(m,skin,t);
   }
   battle(g,t) {
     const b=g.boss,m=this.m,c=this.c,s=this.s;

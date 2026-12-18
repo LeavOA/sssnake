@@ -9,6 +9,7 @@ const icons={
   edit:'M4 28l2-8L21 5l6 6L12 26zM23 3l2-2 6 6-2 2z',
   close:'M7 7l18 18M25 7 7 25',pause:'M6 5h7v22H6zM19 5h7v22h-7z',
   dash:'M18 2 5 19h10l-3 11 15-18H17z',
+  warning:'M14 4q2-4 4 0l13 23q1 3-2 3H3q-3 0-2-3zM14 11h4l-.5 10h-3zM14 23h4v4h-4z',
   jump:'M4 25C0 9 17 12 30 3Q29 12 18 14L28 13Q26 20 14 20L22 21Q17 28 4 25Z',
   drag:'M10 27 4 16q-1-5 3-3l4 4V5q2-5 5 0v8q12-4 12 4l-3 10z'
 };
@@ -121,19 +122,156 @@ function options(close) {
 function help(close) {
   const instructions=[
     [icon('drag'),'Drag to steer','Touch anywhere and drag from that spot. Lift to keep going.'],
-    [img('red_apple'),'Eat and grow','Eat numbers up to yours. Bigger animals can charge!'],
+    [img('red_apple'),'Eat and grow','Match or beat the number above a snack to eat it. The + shows how much you grow.'],
     [img('star'),'Math magic','+5 grows you now. ×2 and ×3 multiply your next bite.'],
     [icon('jump'),'Jump or sprint','Hold Jump to glide. Sprint to catch fleeing animals.'],
     [img('lady_beetle'),'Mind your tail','Cross your body and the tail breaks off. Scoop up gold to grow some back.'],
     [img('star'),'Spike treasure','Take the gold for +10 while the spikes are down. Red means jump!'],
-    [img('rabbit_face'),'Bolt bunnies','Ride the arrows, then steer toward the golden bunny for +12.'],
+    [img('rabbit_face'),'Bolt bunnies','Ride the arrows, then steer toward the golden bunny.'],
     [icon('jump'),'Pace birds','Follow the blue bird until it pants. It matches your speed, then stops for a rest.'],
-    ['<img src="art/mascot.svg" alt="">','Snake chase','A red ring means a chase! Turn away, jump or lead the hunter into a tree. Match its number to eat it.'],
+    ['<img src="art/mascot.svg" alt="">','Who’s chasing who?','Only one foe attacks at a time. Dodge the red ring. Reach its number and it runs from you!'],
     ...[['Shield','Bump into danger without losing growth.'],['Speed','Race ahead, just like on arrow pads.'],['Magnet','Pull in nearby food and dropped gold.']].map(([k,text])=>[`<img src="${pickupImage(k)}" alt="">`,k,text]),
     [img('crown'),'Meet the bosses','Every 100 levels, eat three correct answers. Break through any golden wall!']
   ];
-  dialog('How to play',instructions.map(([image,title,text])=>`<div class="guide"><span>${image}</span><span><b>${tr(title)}</b>${tr(text)}</span></div>`).join('')+button('done','Got it!'),close);
+  dialog('How to play',`<button id="openWildlife" class="secondary">${img('lady_beetle')}${tr('Wildlife guide')}${icon('play')}</button>`+
+    instructions.map(([image,title,text])=>`<div class="guide"><span>${image}</span><span><b>${tr(title)}</b>${tr(text)}</span></div>`).join('')+button('done','Got it!'),close);
+  $('#openWildlife').onclick=()=>fieldGuide(()=>help(close));
   $('#done').onclick=close;
+}
+function fieldGuide(close) {
+  // Each family has a name at index 0, then one tip per rank.
+  const notes={
+    beetle:['Beetle',
+      'Its antennae point the way. Aim just ahead!',
+      'It bends its path. Watch the antennae and cut across.',
+      'It zigzags! Follow the antennae, not the last turn.'],
+    Hopper:['Hopper',
+      'When it crouches, head for the leaf where it lands.',
+      'It hops sideways. Turn toward the leaf, not the Hopper.',
+      'Two hops! Look for the second leaf and meet it there.'],
+    Runner:['Pace Bird',
+      'It matches your speed. Follow until it pants, then catch it resting.',
+      'Follow around one wide bend. Catch it when it rests.',
+      'Stay close through two bends. It needs a rest after that!',
+      'Watch its wing for the next turn. Follow until it tires.',
+      'Stay in its golden trail to tire it out faster.'],
+    Bolt:['Bolt Bunny','Ride the arrows, then steer toward the golden bunny.'],
+    Bubble:['Bubble Skipper',
+      'Little bubbles are breaths. Catch it in the big ring.',
+      'It swims as it rises. Aim ahead for the big ring.',
+      'Two little breaths first. Go for the big ring!',
+      'The bubbles curve. Cut across to the big ring.'],
+    Glowbug:['Glowbug',
+      'Follow the glow and aim just ahead of the light.',
+      'The glowing trail bends wide. Take the shortcut across.',
+      'It turns quickly. Cut across the glowing bends.'],
+    Peek:['Peekaboo Mouse',
+      'Turn away to coax it out. When the ears pop up, curve back.',
+      'Look away, then cut it off on the way to the marked hole.',
+      'It runs sooner! Turn away, then aim for the marked hole.'],
+    Mirror:['Mirror Mink',
+      'It copies you like a mirror. Steer toward the line to meet.',
+      'It mirrors you across a slanted line. Aim for the line.',
+      'It swaps sides! Find the new mirror line and steer toward it.'],
+    Spinner:['Spinner',
+      'It circles a flower. Cut across the circle to meet it.',
+      'It flies in an oval. Cut across the narrow part.',
+      'It turns back at the mark. Meet it on the way back.'],
+    Puff:['Puffball',
+      'Watch it drift. Aim where the wind will carry it.',
+      'A gust pushes it farther. Aim a little farther ahead.',
+      'The wind turns. Follow the new drift, not the old one.',
+      'Gusts change quickly. Aim just ahead after each turn.'],
+    Hitch:['Hitchhiker Gecko',
+      'Go straight until it rides beside you. Turn wide to toss it ahead.',
+      'Go straight for a ride, then turn wide the way the arrow points.',
+      'Go straight a little longer. Wait for the arrow, then turn wide.',
+      'Go straight, then follow both arrows in a gentle S.'],
+    Chime:['Chime Cricket',
+      'Count three wing flashes. Meet it on the landing shadow.',
+      'Watch for the pause, then two hops. Aim for the second shadow.'],
+    Kite:['Kite Squirrel',
+      'Hold Jump to glide through the feather. Catch it as it lands ahead.',
+      'Follow the curving shadow. Hold Jump through the feather, then meet it ahead.'],
+    snake:['Hunter Snake',
+      'The green snake gives chase. Lead it into a tree!',
+      'The striped snake chases longer. Put a tree between you.',
+      'The purple snake guesses your path. Change direction to fool it.',
+      'The cobra ends with a dash. Turn off the stripe when it locks in.'],
+    Ram:['Ram',
+      'It charges straight down the stripe. Steer to the side.',
+      'It aims ahead of you. Once the stripe stops moving, turn away.'],
+    Crab:['Sideways Crab',
+      'It scuttles across your path. Slip behind it.',
+      'It crosses a wider strip. Go around behind it.',
+      'Watch for a second warning! Stay out of its way back.'],
+    Viper:['Burrowing Viper',
+      'It pops up where you just ate. Keep moving away from the mark.',
+      'It remembers two bites! Steer clear of both meal spots.',
+      'It tunnels between two meals. Avoid the marks at both ends.'],
+    Leaper:['Leaping Lizard',
+      'It jumps at your spot. Leave the marked circle.',
+      'It aims ahead. Turn away from the landing mark.',
+      'Two jumps! Dodge the first mark and watch for the next.'],
+    Clock:['Clockwork Pangolin',
+      'It rolls when you turn. Lift your finger to go straight and freeze it!',
+      'The track has a corner. Go straight to freeze it before the bend.',
+      'Two bends in the track! Go straight to stop it, then steer clear.'],
+    Swing:['Swingtail Serpent',
+      'It swings around a post. Stay outside the curved line.',
+      'It swings back! Stay outside until both swings are over.',
+      'The next swing is shorter. Keep clear of the new inner curve.'],
+    Magpie:['Greedy Magpie',
+      'It guards the nearest snack. Pick another. It won’t steal this one!',
+      'It guards the biggest bite. Pick another or use a Magnet.',
+      'It guards two snacks in turn. Choose one off its path.',
+      'It picks again after landing. Watch for a new warning.'],
+    Echo:['Echo Drake',
+      'It copies your path from its own spot. Curve, then dodge the copy.',
+      'It copies a longer trail. Steer away from the whole marked path.',
+      'It copies two bends. Draw a path that sends it away from you.'],
+    Ripple:['Ripple Toad',
+      'Puffy cheeks mean a wave! Steer through the gap or jump.',
+      'Two waves! Aim where the gaps line up to slip through both.']
+  };
+  function backToHelp() {
+    sheet.classList.remove('fieldGuide');
+    close();
+  }
+  dialog('Wildlife guide',`<div class="zonePicker">
+    <button id="prevZone" aria-label="${tr('Previous zone')}">${icon('play')}</button>
+    <select id="guideZone" aria-label="${tr('Zone')}">${zones.map((name,i)=>`<option value="${i}">${i+1} · ${tr(name)}</option>`).join('')}</select>
+    <button id="nextZone" aria-label="${tr('Next zone')}">${icon('play')}</button>
+  </div>
+  <div class="wildKey">
+    <div><span><b class="tooBig" dir="ltr">${icon('warning')}8</b></span>${tr('Red means danger! Reach the number above the animal to eat it.')}</div>
+    <div><span><b class="bite" dir="ltr">+3</b></span>${tr('The + shows how much you grow. ×2 or ×3 multiplies your next bite.')}</div>
+    <div><span><i class="huntRing"></i></span>${tr('Only one foe attacks at a time. Dodge the red ring. Reach its number and it runs from you!')}</div>
+  </div>
+  <div id="roster"></div>${button('done','How to play','quiet')}`,backToHelp);
+  sheet.classList.add('fieldGuide');
+  const picker=$('#guideZone');
+  function show(zone) {
+    picker.selectedIndex=zone;
+    const h=habitats[zone];
+    function entry(id) {
+      const rank=rankOf(id,zone),value=wildlife[id].values[rank-1];
+      const name=id==='Runner' && rank===5?'Royal Pace Bird':notes[id][0];
+      const bite=game?game.biteValue({zone,value}):value;
+      return `<article data-animal="${id}">
+        <div class="specimen"><img alt="" src="${wildlifeImage(id,rank)}"><b class="bite" dir="ltr">+${bite}</b></div>
+        <div><h4>${tr(name)}</h4>${tr(notes[id][rank])}</div></article>`;
+    }
+    $('#roster').innerHTML=`<section><h3>${tr('Prey')}</h3>${h.prey.map(entry).join('')}</section>
+      <section class="foes"><h3>${tr('Foes')}</h3>${h.foes.map(entry).join('')}
+        <div class="fruitNote">${img('red_apple')}${tr('Fruit gives +1. So does every catch in a zone you’ve left behind.')}</div>
+      </section>`;
+  }
+  picker.onchange=()=>show(picker.selectedIndex);
+  $('#prevZone').onclick=()=>show((picker.selectedIndex+zones.length-1)%zones.length);
+  $('#nextZone').onclick=()=>show((picker.selectedIndex+1)%zones.length);
+  $('#done').onclick=backToHelp;
+  show(game?region(game.x,game.y):0);
 }
 function scrollControls() {
   const offset=Math.abs(row.scrollLeft);

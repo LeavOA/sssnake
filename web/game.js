@@ -43,15 +43,67 @@ const skins = [
   ['Black Dragon','#505071','#141735','#ffc74a']
 ];
 const zones = ['Buttercup Bowl','Lily Lagoon','Berry Orchard','Mushroom Hollow','Sunstone Sands','Frostberry Falls','Cloudtop Gardens','Ember Springs','Moonlit Ruins','Dragon Peak'];
-const foods=[['apple','carrot','berry'],['beetle','bee','snail'],['bunny','frog','chick'],['snake']];
+const fruits=['apple','carrot','berry'];
+// A payout per appearance. The same rank drives movement, model and field guide.
+const wildlife={
+  beetle:{first:0,kind:1,values:[3,4,4]},
+  Hopper:{first:0,kind:2,values:[5,6,8]},
+  Runner:{first:0,kind:2,values:[10,11,12,12,12]},
+  Bubble:{first:1,kind:2,values:[5,7,9,11]},
+  Glowbug:{first:3,kind:1,values:[3,4,5]},
+  Peek:{first:3,kind:2,values:[7,9,11]},
+  Mirror:{first:4,kind:2,values:[8,10,12]},
+  Spinner:{first:5,kind:2,values:[6,8,11]},
+  Puff:{first:6,kind:1,values:[3,4,4,5]},
+  Hitch:{first:6,kind:2,values:[8,10,11,12]},
+  Chime:{first:7,kind:2,values:[8,12]},
+  Kite:{first:8,kind:2,values:[9,12]},
+  Bolt:{first:0,kind:2,values:[12]},
+  snake:{first:0,kind:3,values:[9,10,11,12]},
+  Ram:{first:0,kind:3,values:[8,10]},
+  Crab:{first:0,kind:3,values:[8,9,11]},
+  Viper:{first:2,kind:3,values:[9,10,12]},
+  Leaper:{first:3,kind:3,values:[9,11,12]},
+  Clock:{first:4,kind:3,values:[10,11,12]},
+  Swing:{first:5,kind:3,values:[10,11,12]},
+  Magpie:{first:6,kind:3,values:[9,10,11,12]},
+  Echo:{first:7,kind:3,values:[10,11,12]},
+  Ripple:{first:8,kind:3,values:[11,12]}
+};
+function rankOf(id,zone) {
+  if(id==='Bolt') return 1;
+  if(id==='Runner' && zone>=4) return zone===9?5:0;
+  const f=wildlife[id],rank=zone-f.first+1;
+  return rank>=1 && rank<=f.values.length?rank:0;
+}
+const habitats=zones.map((_,zone)=>{
+  const prey=[],foes=[];
+  for(const id of Object.keys(wildlife)) {
+    if(rankOf(id,zone) && id!=='Bolt') (wildlife[id].kind===3?foes:prey).push(id);
+  }
+  return {prey:prey.concat('Bolt'),wild:prey,foes};
+});
+const advantage=[[2,3],[3,5],[4,6],[6,9],[6,12]];
+function habitatContains(q,x,y) {
+  const d=Math.max(Math.abs(x),Math.abs(y));
+  return d<=rims[q.zone]-q.r && (!q.zone || d>=rims[q.zone-1]+q.r);
+}
+// The race lane always supplies its own Bolt; don't roll one away from a pad.
+function inhabitant(zone,roll,pick) {
+  const h=habitats[zone];
+  if(roll<.28) return fruits[Math.floor(pick*fruits.length)];
+  // Buttercup Bowl already has one hand-placed encounter for each foe.
+  if(zone && roll<.39+Math.min(.10,zone*.014)) return h.foes[Math.floor(pick*h.foes.length)];
+  return h.wild[Math.floor(pick*h.wild.length)];
+}
 const powers = ['+5','×2','×3','Shield','Speed','Magnet'];
 const duration={Shield:5,Speed:4,Magnet:5};
 const opening={
   '-2,-1':'clear','-3,-1':'clear','-3,-2':'clear','-2,-2':'clear',
-  '-1,-1':'apple','0,-1':'beetle','-1,0':'chick','0,0':'Spikes',
-  '-2,0':'Grove','-1,-2':'+5','0,-2':'bunny','-2,1':'Arrows',
+  '-1,-1':'apple','0,-1':'beetle','-1,0':'Hopper','0,0':'Spikes',
+  '-2,0':'Grove','-1,-2':'+5','0,-2':'Hopper','-2,1':'Arrows',
   '-3,0':'berry','-2,-3':'Grove','-1,-3':'snake','1,-1':'Grove',
-  '-3,1':'Magnet','1,-3':'×2','2,0':'Shield','2,-1':'snake','2,1':'Spikes','0,2':'frog'
+  '-3,1':'Magnet','1,-3':'×2','2,0':'Shield','2,-1':'Ram','2,1':'Spikes','0,2':'Crab'
 };
 const perks=['','Sprint recharges faster','Glide farther','Bigger magnet range','Longer shields','Sprint farther','Jump recharges faster','Longer magnet power','Extra recovery time','Stronger suction','Free roam at level 1000'];
 function newPlayer(name, icon) {
@@ -87,13 +139,15 @@ class Adventure {
     this.dashTime=this.dashWait=this.air=this.jumpWait=this.height=this.hurt=this.flash=0;
     this.held=false;this.tailGrace=0;
     this.gape=0;this.lastBite=-Infinity;
-    this.hunter=null;this.peaceUntil=3;
     this.stage=Math.min(9,player.wins-(player.exit?1:0));
     this.holes=player.holes||(player.holes=[]);
+    // Keep a spotted animal's threshold even after scrolling away or resuming.
+    if(!player.sightings) player.sightings={};
     const start=player.pos;
     this.x=start?start.x:this.stage?0:-cellSize/2-3;
     this.y=start?start.y:this.stage?6-this.limit:-cellSize/2;
     this.aim=this.angle=start?start.angle:0;
+    initHunts(this);
     this.body=[];this.food=[];this.tiles=[];this.items=[];this.boss=null;
     this.cells=new Map();this.populateBody(true);
     this.stream();
@@ -107,6 +161,8 @@ class Adventure {
   get target() { return (this.stage+1)*100; }
   get magnetRange() { return this.p.wins>=3?4.3:3.3; }
   get finished() { return this.p.wins===10; }
+  inView(x,y) { return !this.view || this.view.visible(x,y,-.45); }
+  biteValue(q) { return q.zone<this.stage?1:q.value; }
   checkpoint() {
     this.p.pos={x:this.x,y:this.y,angle:this.angle};
   }
@@ -124,16 +180,14 @@ class Adventure {
     for(let i=cx-streamRadius;i<=cx+streamRadius;i++) for(let j=cy-streamRadius;j<=cy+streamRadius;j++) {
       const key=i+','+j;
       if(this.cells.has(key)) continue;
-      const q={i,j,x:(i+.5)*cellSize,y:(j+.5)*cellSize,phase:noise(i,j,2)*5,cool:0};
+      const q={i,j,key,x:(i+.5)*cellSize,y:(j+.5)*cellSize,phase:noise(i,j,2)*5,cool:0};
       this.cells.set(key,q);
       const zone=region(q.x,q.y), roll=noise(i,j), variety=noise(i,j,1);
       q.zone=zone;
       let type=opening[key];
       if(!type) {
-        if(roll<.34) {
-          const kind=variety<.31?0:variety<.55?1:variety<.82?2:3;
-          type=foods[kind][Math.floor(noise(i,j,3)*foods[kind].length)];
-        } else if(roll<.405) type=powers[Math.floor(variety*powers.length)];
+        if(roll<.34) type=inhabitant(zone,variety,noise(i,j,3));
+        else if(roll<.405) type=powers[Math.floor(variety*powers.length)];
         else if(roll<.48+zone*.005) type=variety<.46?'Spikes':variety<.79?'Arrows':variety<.89?'Spring':'Mud';
         else if(roll<.65) type='Grove';
         else continue;
@@ -142,8 +196,8 @@ class Adventure {
       this.place(q,type,variety);
       // Two encounters per occupied cell. The second stays inside its source
       // zone and streams out with the first, even if it has moved.
-      const extra={i,j,zone,x:q.x+6,y:q.y+6,phase:noise(i,j,21)*5,cool:0};
-      this.cells.set(key+':pair',extra);
+      const extra={i,j,zone,key:key+':pair',pair:true,x:q.x+6,y:q.y+6,phase:noise(i,j,21)*5,cool:0};
+      this.cells.set(extra.key,extra);
       const pick=noise(i,j,22),variant=noise(i,j,23);
       let second;
       if(type==='Spikes') {
@@ -153,49 +207,57 @@ class Adventure {
         q.a=Math.abs(q.x)>Math.abs(q.y)?-Math.sign(q.y)*Math.PI/2:q.x>0?Math.PI:0;
         extra.x=q.x+4.4*Math.cos(q.a);extra.y=q.y+4.4*Math.sin(q.a);
         second='Bolt';extra.pad=q;
-      } else if(type==='+5' || pick>=.61 && pick<.69) second='Runner';
-      else if(pick<.07+zone*.024) second='snake';
-      else if(pick<.71) {
-        const group=foods[Math.floor(noise(i,j,24)*3)];
-        second=group[Math.floor(variant*group.length)];
-      } else if(pick<.86) second=powers[Math.floor(variant*powers.length)];
+      } else if(type==='+5' && rankOf('Runner',zone)) second='Runner';
+      else if(pick<.71) second=inhabitant(zone,noise(i,j,24),variant);
+      else if(pick<.86) second=powers[Math.floor(variant*powers.length)];
       else second=variant<.35?'Spring':variant<.65?'Mud':'Grove';
       this.place(extra,second,variant);
     }
   }
   place(q,type,variety) {
     q.homeX=q.x;q.homeY=q.y;q.type=type;
-    const kind=type==='Bolt'||type==='Runner'?2:foods.findIndex(group=>group.includes(type));
-    if(kind>=0) {
-      q.kind=kind;q.art=type;q.a=variety*tau;
+    const family=wildlife[type];
+    if(family || fruits.includes(type)) {
+      q.kind=family?family.kind:0;q.art=type;q.a=variety*tau;
+      q.rank=family?rankOf(type,q.zone):1;
+      q.value=family?family.values[q.rank-1]:1;
       q.list=this.food;this.stock(q);
     } else {
       q.list=type==='Treasure'||powers.includes(type)?this.items:this.tiles;
       q.list.push(q);
     }
   }
-  stock(q) {
-    const {i,j,zone,kind}=q;
-    const base=clamp(this.p.level,zone*100+1,(zone+1)*100);
-    const roll=noise(i,j,5+(q.cycle||0));
+  number(q) {
+    const {zone,kind}=q,base=clamp(this.p.level,zone*100+1,(zone+1)*100);
+    const roll=noise(q.i,q.j,(q.cycle||0)+(q.pair?36:5));
+    const floor=Math.max(1,zone*100);
     if(kind===3) {
-      q.lead=2+zone+Math.floor(roll*(4+zone));
-      q.n=Math.min((zone+1)*100,Math.max(6,base)+q.lead);
-      q.cool=0;q.scouted=false;
-    } else if(q.art==='Bolt') {
-      q.n=Math.max(1,zone*100);q.a=q.pad.a;q.running=false;
-    } else if(q.art==='Runner') {
-      q.n=Math.max(1,base-1);q.effort=q.tired=0;
-    } else {
-      const offset=kind===0?-5:roll<.45?-Math.floor(roll*18):Math.ceil((roll-.45)*35);
-      q.n=clamp(base+offset,Math.max(1,zone*100),(zone+1)*100);
-      if(zone===0 && base<8 && !q.cycle) {
-        if(q.art==='chick') q.n=2;
-        if(q.art==='beetle') q.n=9;
-        if(q.art==='bunny') q.n=5;
+      const [min,max]=advantage[Math.floor(zone/2)];
+      const gap=min+Math.floor(roll*(max-min+1));
+      // The boss takes over on the hundred. Leave a chance to eat this rival first.
+      q.n=Math.min((zone+1)*100-1,Math.max(6,base)+gap);
+    } else if(!kind || q.art==='Bolt') q.n=Math.max(floor,base-5);
+    else if(q.art==='Runner') q.n=Math.max(floor,base-1);
+    else {
+      const offset=roll<.18?0:roll<.64?-Math.ceil((roll-.18)*16):Math.ceil((roll-.64)*27);
+      q.n=clamp(base+offset,floor,(zone+1)*100-1);
+      if(!zone && base<8 && !q.cycle) {
+        if(q.art==='Hopper') q.n=q.j===0?2:5;
+        if(q.art==='beetle' && q.i===0 && q.j===-1) q.n=9;
       }
     }
-    q.r=sizeAt(q.n,kind);q.eaten=false;q.x=q.homeX;q.y=q.homeY;
+    q.r=sizeAt(q.n,kind);
+  }
+  stock(q) {
+    q.eaten=false;q.x=q.homeX;q.y=q.homeY;q.cool=q.z=q.surprise=0;
+    q.hidden=q.unreachable=q.scouted=q.stronger=false;
+    const seen=this.p.sightings[q.key];
+    if(seen) {
+      q.n=seen;q.r=sizeAt(seen,q.kind);q.scouted=true;q.stronger=seen>this.p.level;
+    } else this.number(q);
+    if(q.kind===3) resetFoe(q);
+    else if(q.art==='Bolt') {q.a=q.pad.a;q.running=false;}
+    else if(q.kind) resetPrey(q);
     q.list.push(q);
   }
   consume(q) {
@@ -232,6 +294,7 @@ class Adventure {
     const p=this.p, before=p.level;
     p.level=Math.min(this.target,p.level+value); p.best=Math.max(p.best,p.level);
     this.flash=.68;
+    if(this.hunter && this.hunter.n<=p.level) this.endHunt();
     this.event('eat',before+value>this.target ? (this.finished?tr('1000 MAX'):tr('Level')+' '+p.level) : mathText(label || '+'+value));
     if(p.level===this.target && !this.finished) { this.startBoss(); this.event('boss',tr(skins[this.stage+1][0])+'!'); }
   }
@@ -254,7 +317,9 @@ class Adventure {
     const q=this.food[i], p=this.p;
     this.burst(q,'#fff499'); this.food.splice(i,1); p.snacks++;
     this.consume(q);
-    const value=q.art==='Bolt'?12:q.art==='Runner'?10:q.zone<this.stage?1:[1,3,6,9][q.kind], m=p.multi;
+    delete p.sightings[q.key];
+    recordBite(this,q.x,q.y);
+    const value=this.biteValue(q),m=p.multi;
     p.multi=1;
     this.grow(value*m,m>1?value+' × '+m+' = +'+value*m:null);
   }
@@ -336,6 +401,7 @@ class Adventure {
       p.stars++; this.burst(q,'#fff245',25); this.burst(b,'#ffca2c',18);
       if(p.stars<3) { this.round(); this.event('star','Great!'); return; }
       p.stars=0; p.wins++; this.boss=null; p.exit=!this.finished; this.hurt=2;
+      p.sightings={};
       this.newUnlock=p.wins>p.unlocked;
       p.unlocked=Math.max(p.unlocked,p.wins);
       this.checkpoint();
@@ -359,106 +425,25 @@ class Adventure {
       q.x=x;q.y=y;
     }
   }
-  runBird(q,d,dt,speed) {
-    if(q.tired>0) {q.tired-=dt;return;}
-    if(d<5.5) {
+  endHunt() { endHunt(this); }
+  flee(q,d,dt) {
+    if(q.surprise>0) {q.surprise=Math.max(0,q.surprise-dt);return;}
+    if(d<4.8) {
       q.a=Math.atan2(q.y-this.y,q.x-this.x);
-      // Brief steering corrections cost less stamina than abandoning the chase.
-      if(Math.cos(q.a-this.angle)>.45) q.effort+=dt;
-      else q.effort=Math.max(0,q.effort-dt*.5);
-      if(q.effort>=pursuitTime) {q.tired=restTime;q.effort=0;return;}
-      const step=dt*speed;
-      // Run parallel to a wall when the direct escape route is blocked.
+      const step=this.pace*.77*dt;
       for(const turn of escapeTurns) {
         const a=q.a+turn,x=q.x+step*Math.cos(a),y=q.y+step*Math.sin(a);
-        const edge=Math.max(Math.abs(x),Math.abs(y));
-        if(edge>rims[q.zone]-q.r || q.zone && edge<rims[q.zone-1]+q.r) continue;
-        q.x=x;q.y=y;q.a=a;return;
+        if(habitatContains(q,x,y)) {q.x=x;q.y=y;q.a=a;break;}
       }
-    } else {
-      q.effort=Math.max(0,q.effort-dt*2);
-      if(d<7 || Math.hypot(q.homeX-q.x,q.homeY-q.y)<.1) return;
-      q.a=Math.atan2(q.homeY-q.y,q.homeX-q.x);
-      q.x+=dt*2.6*Math.cos(q.a);q.y+=dt*2.6*Math.sin(q.a);
     }
   }
-  endHunt() {
-    const q=this.hunter;
-    if(!q) return;
-    q.cool=6;q.wind=q.rush=q.alert=0;this.hunter=null;this.peaceUntil=this.time+2;
-  }
-  hunt(q,d,dt) {
-    const home=Math.hypot(q.x-q.homeX,q.y-q.homeY);
-    q.cool-=dt;
-    if(!this.hunter && this.time>=this.peaceUntil && q.cool<=0 && d<5.5 && d>1.6 &&
-       this.p.level>=5 && this.hurt<=0 && q.zone===this.stage && !this.effects.Shield) {
-      this.hunter=q;q.alert=1.2;q.chase=3+q.zone*.12;
-    }
-    if(this.hunter!==q) {
-      if(home>.1) {
-        q.a=Math.atan2(q.homeY-q.y,q.homeX-q.x);
-        const step=dt*2.2;q.x+=Math.cos(q.a)*step;q.y+=Math.sin(q.a)*step;
-      }
-      return;
-    }
-    if(d>8 || home>14 || this.effects.Shield || region(this.x,this.y)!==q.zone) {
-      this.endHunt();return;
-    }
-    if(q.alert>0) {q.a=Math.atan2(this.y-q.y,this.x-q.x);q.alert-=dt;return;}
-    let speed=this.pace*(.84+.012*q.zone);
-    if(q.wind>0) {
-      q.wind-=dt;
-      if(q.wind<=0) q.rush=.48;
-      return;
-    }
-    if(q.rush>0) {
-      q.rush-=dt;speed=10;
-      if(q.rush<=0) {this.endHunt();return;}
-    } else {
-      q.a=Math.atan2(this.y-q.y,this.x-q.x);
-      q.chase-=dt;
-      if(q.chase<=0) {
-        if(q.zone>=3 && d<5) q.wind=1;
-        else this.endHunt();
-        return;
-      }
-    }
-    const x=q.x+Math.cos(q.a)*speed*dt,y=q.y+Math.sin(q.a)*speed*dt;
-    if(region(x,y)!==q.zone || Math.max(Math.abs(x),Math.abs(y))>this.limit-q.r) {this.endHunt();return;}
-    for(const tile of this.tiles) {
-      if((tile.type==='Grove'||tile.type==='Mud'||tile.type==='Spikes' && spike(this.time+tile.phase)>.45) &&
-         (x-tile.x)**2+(y-tile.y)**2<(q.r+.55)**2) {
-        this.burst(q,'#ffdf60');this.endHunt();return;
-      }
-    }
-    q.x=x;q.y=y;
-  }
-  movePrey(q,d,safe,dt) {
-    const dx=this.x-q.x,dy=this.y-q.y;
-    const home=Math.hypot(q.x-q.homeX,q.y-q.homeY);
-    q.cool-=dt;
-    let speed=.5;
-    if(safe && q.wind>0) q.wind=0;
-    if(q.wind>0) {
-      q.wind-=dt;
-      if(q.wind<=0) q.rush=.43;
-      return;
-    }
-    if(q.rush>0) { q.rush-=dt;speed=8.2; }
-    else if(home>2.4 || (home>1.2 && d>5)) {
-      q.a=Math.atan2(q.homeY-q.y,q.homeX-q.x);speed=1.65;
-    } else if(!safe && d<5 && q.kind>=2 && q.cool<=0) {
-      q.wind=.84;q.cool=4.8;q.a=Math.atan2(dy,dx);return;
-    } else if(safe && q.kind>=2 && d<3.8 && home<2.1) {
-      // A slight sideways feint leaves an opening for an intercept or dash.
-      q.a=Math.atan2(-dy,-dx)+(q.phase>2.5?.56:-.56);
-      speed=(q.kind===3?3.8:2.65)+this.factor*1.1;
-    } else if(!safe && d<4.5) {
-      q.a=Math.atan2(dy,dx);speed=q.kind===1?1.2:1.75;
-    } else q.a+=dt*Math.sin(this.time*1.4+q.phase);
-    const step=dt*speed,limit=rims[q.zone]-q.r-.25;
-    q.x=clamp(q.x+step*Math.cos(q.a),-limit,limit);
-    q.y=clamp(q.y+step*Math.sin(q.a),-limit,limit);
+  drift(q,dt) {
+    if(!q.stronger && q.art!=='Bolt') resetPrey(q);
+    const dx=q.homeX-q.x,dy=q.homeY-q.y;
+    if(dx*dx+dy*dy>1.5) q.a=Math.atan2(dy,dx);
+    else q.a+=dt*Math.sin(this.time+q.phase);
+    const x=q.x+Math.cos(q.a)*dt*.6,y=q.y+Math.sin(q.a)*dt*.6;
+    if(habitatContains(q,x,y)) {q.x=x;q.y=y;}
   }
   field(dt,speed=this.speed) {
     const p=this.p,r=this.radius;
@@ -497,29 +482,35 @@ class Adventure {
     for(let i=this.food.length-1;i>=0;i--) {
       const q=this.food[i];
       if(q.zone>this.stage) continue;
-      const d=distance(q,this);
-      // Set a hunter's number once, before it comes into view. Never move
-      // the goalposts after the child has spotted a number to beat.
-      if(q.lead && !q.scouted && d<32 && q.zone===this.stage) {
-        q.scouted=true;
-        q.n=Math.min(this.target,Math.max(6,p.level)+q.lead);q.r=sizeAt(q.n,3);
+      const dx=q.x-this.x,dy=q.y-this.y,d2=dx*dx+dy*dy;
+      if(!q.scouted && q.zone===this.stage && (d2<225 || this.view && this.view.visible(q.x,q.y,3.5))) {
+        this.number(q);
+        q.scouted=true;q.stronger=q.n>p.level;
+        if(q.kind && q.key) p.sightings[q.key]=q.n;
       }
-      const safe=q.n<=p.level;
-      if(this.hunter===q && (safe || d>8)) this.endHunt();
-      if(d>14 && q.art!=='Bolt' && q.art!=='Runner' && (q.kind!==3 || safe)) continue;
-      if(safe && this.effects.Magnet && d<this.magnetRange && d>.2) {
-        const pull=dt*(p.wins>=9?12:8)/d;
-        q.x+=(this.x-q.x)*pull;q.y+=(this.y-q.y)*pull;
+      if(d2>225 && q!==this.hunter) continue;
+      const safe=q.n<=p.level,d=Math.sqrt(d2);
+      if(q.kind===3 && safe && q.stronger) {
+        if(this.hunter===q) this.endHunt();
+        q.surprise=.85;
+        q.a=Math.atan2(q.y-this.y,q.x-this.x);
+      }
+      if(!safe && q.kind===3) hunt(this,q,d,dt);
+      else if(!safe && q.kind) this.drift(q,dt);
+      else if(safe && this.effects.Magnet && !q.hidden && !q.unreachable && d<this.magnetRange && d>.2) {
+        const pull=Math.min(1,dt*(p.wins>=9?12:8)/d);
+        q.x-=dx*pull;q.y-=dy*pull;
       } else if(q.art==='Bolt') this.runBolt(q,d,dt);
-      else if(q.art==='Runner') this.runBird(q,d,dt,speed);
-      else if(q.kind===3 && !safe) this.hunt(q,d,dt);
-      else if(q.kind) this.movePrey(q,d,safe,dt);
-      if(this.height>=.9) continue;
-      const reach=r*.78+q.r*.72;
-      if(d<reach) {
+      else if(safe && q.kind===3) this.flee(q,d,dt);
+      else if(q.kind) movePrey(this,q,d,dt,speed);
+      q.stronger=!safe;
+      if(q.hidden || q.unreachable || this.height>=.9) continue;
+      // Use the final position: a landing, launch or magnet can move the target.
+      const reach=r*.78+q.r*.72,after=distance(q,this);
+      if(after<reach) {
         if(safe) {this.lastBite=this.time;this.eat(i);}
         else this.damage(0,mathText(q.n+' > '+p.level));
-      } else if(safe) this.anticipate(q,d,reach);
+      } else if(safe) this.anticipate(q,after,reach);
       if(this.boss) return;
     }
     for(let i=this.coins.length-1;i>=0;i--) {
@@ -579,7 +570,8 @@ class Adventure {
       else if((this.height-=dt*5)<=0) { this.air=this.height=0; this.burst(this,'#fff5c8'); }
     }
     const diff=this.aim-this.angle, turn=dt*(this.effects.Speed?8:6.3);
-    this.angle+=clamp(Math.atan2(Math.sin(diff),Math.cos(diff)),-turn,turn);
+    const steering=clamp(Math.atan2(Math.sin(diff),Math.cos(diff)),-turn,turn);
+    this.angle+=steering;
     const speed=this.speed,step=dt*speed;
     this.x+=Math.cos(this.angle)*step; this.y+=Math.sin(this.angle)*step;
     this.walls();this.stream();
@@ -594,6 +586,10 @@ class Adventure {
       prev=q;
     }
     this.gape=0;
-    if(this.boss) this.fight(dt); else if(!this.p.exit) this.field(dt,speed);
+    if(this.boss) this.fight(dt);
+    else if(!this.p.exit) {
+      recordTrail(this,dt,steering);
+      this.field(dt,speed);
+    }
   }
 }

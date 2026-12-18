@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-const code=['words','game'].map(name=>readFileSync(new URL(`../web/${name}.js`,import.meta.url),'utf8')).join('\n');
-const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss}=runInNewContext(`
+const code=['words','game','prey','foes'].map(name=>readFileSync(new URL(`../web/${name}.js`,import.meta.url),'utf8')).join('\n');
+const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats}=runInNewContext(`
   let seed=123;
   Math.random=()=> (seed=seed*16807%2147483647)/2147483647;
   ${code}
@@ -12,12 +12,13 @@ const {Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,c
     const q=question(stage,round);
     return {display:bossPrompt(q),speech:spokenPrompt(q)};
   }
-  ;({Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss})
+  ;({Adventure,newPlayer,freshRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats})
 `);
 const events=[];
 const track=(...e)=>events.push(e);
-function arena(level=1) {
-  const p=newPlayer('Player','fox'); p.level=level;
+function arena(level=1,zone=0) {
+  const p=newPlayer('Player','fox'); p.level=level;p.wins=zone;
+  if(zone) p.pos={x:-10,y:40-rims[zone],angle:0};
   const g=new Adventure(p,track);
   // Keep the surrounding cells loaded but empty so the scenario has no
   // unrelated encounters when movement crosses a streaming boundary.
@@ -26,8 +27,15 @@ function arena(level=1) {
   return g;
 }
 function advance(g,frames) { for(let i=0;i<frames;i++) g.tick(1/60); }
+function creature(g,id,n,x=0,y=0) {
+  const q={i:0,j:0,x:g.x+x,y:g.y+y,zone:g.stage,phase:0};
+  g.place(q,id,0);
+  q.n=n;q.scouted=true;q.stronger=n>g.p.level;q.r=sizeAt(n,q.kind);
+  return q;
+}
 function food(g,n,kind=0,offset=0) {
-  g.food=[{n,kind,zone:0,r:sizeAt(n,kind),x:g.x+offset,y:g.y,homeX:g.x+offset,homeY:g.y,phase:0,a:0,cool:0}];
+  g.food.length=0;
+  return creature(g,['apple','beetle','Hopper','snake'][kind],n,offset);
 }
 const player=newPlayer('Kid','panda');
 let game=new Adventure(player,track);
@@ -36,7 +44,7 @@ advance(game,52);
 assert.equal(player.level,2,'one introductory bite, not an automatic chain');
 game.grow(9);advance(game,12);
 assert.ok(game.radius>firstRadius && game.body.length>firstCount);
-for(const [kind,value] of [1,3,6,9].entries()) {
+for(const [kind,value] of [1,3,5,9].entries()) {
   const g=arena(30); food(g,30,kind);g.field(1/60); assert.equal(g.p.level,30+value,'equal is safe');
 }
 {
@@ -60,8 +68,7 @@ for(const [kind,value] of [1,3,6,9].entries()) {
   advance(power,17);assert.ok(power.effects.Shield>0 && power.jaw<0);
 }
 for(const m of [2,3]) {
-  const g=arena(10);g.pickup({type:'×'+m});food(g,9,2);g.field(.01);
-  assert.equal(g.p.level,10+6*m);assert.equal(g.p.multi,1);
+  const g=arena(10);g.pickup({type:'×'+m});food(g,9,2);g.field(.01);assert.equal(g.p.level,10+5*m);assert.equal(g.p.multi,1);
 }
 {
   const g=arena(70);food(g,90);g.field(.01);assert.ok(g.p.level<70 && !g.p.snacks);
@@ -106,12 +113,11 @@ for(const m of [2,3]) {
   for(let kind=0;kind<4;kind++) {
     for(const n of [1,45,230,850]) assert.ok(sizeAt(n,kind)<sizeAt(n+50,kind));
   }
-  const fleeing=arena(40);food(fleeing,25,2,2);fleeing.field(.05);
-  assert.ok(fleeing.food[0].x>fleeing.x+2,'valuable prey evades approach');
-  const rival=arena(12);food(rival,39,2,3);rival.field(.05);
-  assert.ok(rival.food[0].wind>0);
-  for(let j=0;j<80;j++) rival.field(1/60);
-  assert.ok(rival.p.level<12,'telegraphed charge connects if not dodged');
+  const rival=arena(12);rival.time=5;
+  const prey=food(rival,39,2,3);
+  for(let j=0;j<120;j++) rival.field(1/60);
+  assert.equal(rival.p.level,12,'oversized prey no longer ambush the player');
+  assert.ok(prey.n>rival.p.level);
   const idle=new Adventure(newPlayer('Drift','fox'),track);
   const objects=[...idle.food,...idle.items,...idle.tiles].filter(q=>q.zone===0);
   assert.equal(objects.length,52,'twice as many encounters without shrinking the zone');
@@ -181,7 +187,7 @@ for(const m of [2,3]) {
 }
 {
   function encounter() {
-    const g=arena(20);g.time=4;food(g,28,3,-3);
+    const g=arena(20);g.time=4;food(g,28,3,-4);
     g.field(.01);
     assert.equal(g.hunter,g.food[0]);return g;
   }
@@ -189,7 +195,7 @@ for(const m of [2,3]) {
   assert.ok(q.alert>0);const x=q.x;
   for(let i=0;i<60;i++) g.field(1/60);
   assert.equal(q.x,x,'warn before moving');
-  for(let i=0;i<25;i++) g.field(1/60);
+  for(let i=0;i<40;i++) g.field(1/60);
   assert.ok(q.x>x,'approaches the player');
   g.grow(8);g.field(.01);assert.equal(g.hunter,null,'matching the number ends the chase');
   const escape=encounter();advance(escape,135);
@@ -198,10 +204,10 @@ for(const m of [2,3]) {
   assert.equal(guard.hunter,null);
   const tree=encounter();
   tree.tiles=[{type:'Grove',x:tree.x-2,y:tree.y,cool:0}];
-  for(let i=0;i<90;i++) tree.field(1/60);
+  for(let i=0;i<130;i++) tree.field(1/60);
   assert.equal(tree.hunter,null,'a tree interrupts pursuit');
-  const late=arena(925);late.time=5;late.stage=9;late.x=rims[9]-30;
-  food(late,940,3,-4);const h=late.food[0];h.zone=9;
+  const late=arena(325,3);late.time=5;
+  const h=food(late,330,3,-4);
   for(let i=0;i<420 && !(h.wind>0);i++) {
     late.field(1/60);
     // Kite in a circle to stay near its territory until it commits.
@@ -210,11 +216,215 @@ for(const m of [2,3]) {
   assert.ok(h.wind>0,'late hunters warn before lunging');
   const aim=h.a;
   late.x=h.x-4*Math.sin(aim);late.y=h.y+4*Math.cos(aim);
-  for(let i=0;i<95;i++) late.field(1/60);
-  assert.equal(late.hunter,null);assert.equal(late.p.level,925,'sidestepping evades the committed lunge');
+  for(let i=0;i<115;i++) late.field(1/60);
+  assert.equal(late.hunter,null);assert.equal(late.p.level,325,'sidestepping evades the committed lunge');
   const hit=encounter();
-  for(let i=0;i<135;i++) hit.field(1/60);
+  for(let i=0;i<165;i++) hit.field(1/60);
   assert.ok(hit.p.level<20 && !hit.hunter,'hunter can bite but stops after a hit');
+}
+{
+  const g=arena(436,4);g.time=4;
+  const clock=creature(g,'Clock',441,-4);
+  g.field(.01);assert.equal(g.hunter,clock);
+  const glow=creature(g,'Glowbug',431,0);
+  assert.equal(glow.value,4);
+  g.field(.01);
+  assert.equal(g.p.level,440);assert.equal(clock.n,441);
+  creature(g,'berry',433);
+  g.field(.01);assert.equal(g.hunter,null);
+  assert.equal(g.p.level,441);
+  g.field(.01);assert.ok(clock.surprise>0,'equal rival is startled');
+  g.x=clock.x;g.y=clock.y;g.field(.01);
+  assert.equal(g.p.level,451,'catch the former predator for its own payout');
+}
+{
+  const g=new Adventure(newPlayer('Scout','frog'),track);
+  const ram=g.food.find(q=>q.art==='Ram' && q.zone===g.stage);
+  g.p.level=31;g.x=ram.x-5;g.y=ram.y;g.field(.01);
+  assert.ok(ram.n>31 && ram.n<=34);
+  g.grow(7);g.checkpoint();
+  const resume=new Adventure(JSON.parse(JSON.stringify(g.p)),track);
+  const familiar=resume.cells.get(ram.key);
+  assert.equal(familiar.n,ram.n,'reopening does not strengthen a spotted foe');
+  resume.x=familiar.x;resume.y=familiar.y;resume.field(.01);
+  assert.ok(familiar.eaten,'the stronger player can return for the catch');
+  assert.equal(resume.p.sightings[ram.key],undefined);
+}
+{
+  // Sample actual streamed cells rather than assuming every guide entry is reachable.
+  for(let zone=0;zone<10;zone++) {
+    const p=newPlayer('Tracker','frog');p.wins=zone;p.level=zone*100+35;
+    const g=new Adventure(p,track),found=new Set(),roster=habitats[zone];
+    const edge=rims[zone]-cellSize;
+    for(const side of [-1,1]) for(let x=-edge;x<=edge;x+=cellSize*6) {
+      g.x=x;g.y=side*edge;g.stream();
+      for(const q of g.food) {
+        if(q.zone!==zone || !q.kind) continue;
+        found.add(q.art);
+        assert.ok(q.value>=3 && q.value<=12 && q.n<g.target);
+        assert.equal(region(q.x,q.y),zone);
+        if(q.art==='Bolt') assert.equal(q.pad.type,'Arrows');
+        if(q.kind===3) assert.ok(q.n>p.level && q.n<=p.level+12);
+      }
+    }
+    assert.ok(roster.prey.length>=3 && roster.prey.length<=5);
+    assert.equal(roster.foes.length,3);
+    assert.deepEqual([...found].sort(),[...roster.prey,...roster.foes].sort(),'zone '+(zone+1));
+  }
+}
+{
+  const g=arena(35);g.time=4;
+  const ram=creature(g,'Ram',38,0,4),crab=creature(g,'Crab',39,0,-4);
+  g.field(.01);
+  const attacker=g.hunter,bystander=attacker===ram?crab:ram;
+  assert.ok(attacker && attacker.alert>=1.2);
+  const x=bystander.x,y=bystander.y;
+  for(let i=0;i<60;i++) g.field(1/60);
+  assert.equal(g.hunter,attacker);
+  assert.ok(!bystander.alert && bystander.x===x && bystander.y===y,'no overlapping attacks');
+  g.pickup({type:'Shield'});g.field(.01);assert.equal(g.hunter,null);
+}
+{
+  const g=arena(955,9);
+  g.pickup({type:'×3'});
+  const bird=creature(g,'Runner',954,4);
+  assert.equal(bird.rank,5);
+  for(let t=0;t<200 && !bird.tired && !bird.eaten;t++) {
+    g.aim=Math.atan2(bird.y-g.y,bird.x-g.x);
+    g.tick(1/60);
+  }
+  assert.ok(bird.tired>0 || bird.eaten,'drafting a royal bird beats the usual fatigue time');
+  for(let t=0;t<100 && !bird.eaten;t++) {
+    g.aim=Math.atan2(bird.y-g.y,bird.x-g.x);
+    g.tick(1/60);
+  }
+  assert.equal(g.p.level,991,'a triple on the royal catch awards 36');
+  assert.equal(g.p.multi,1);
+}
+{
+  const g=arena(150,1);
+  g.x=-10;g.y=-10;
+  g.place({i:-1,j:-1,x:g.x,y:g.y,zone:0,phase:0},'Runner',0);
+  g.field(.01);
+  assert.equal(g.p.level,151,'revisiting earlier bands gives only one growth, even on a specialty catch');
+}
+{
+  const g=arena(150,1);
+  const bubble=creature(g,'Bubble',150,5);
+  g.field(.01);
+  assert.ok(bubble.hidden);
+  g.pickup({type:'Magnet'});g.x=bubble.x;g.y=bubble.y;g.field(.01);
+  assert.equal(g.p.snacks,0,'a submerged animal is out of reach');
+  for(let i=0;i<100 && bubble.hidden;i++) g.field(1/60);
+  assert.equal(g.p.snacks,1,'magnet can catch it after it surfaces');
+}
+{
+  const g=arena(350,3);
+  const mouse=creature(g,'Peek',350,5);
+  g.field(.01);assert.ok(mouse.hidden,'approaching head-on scares the mouse');
+  g.angle=Math.PI/2;
+  for(let i=0;i<35;i++) g.field(1/60);
+  g.angle=0;advance(g,68);
+  assert.ok(mouse.eaten,'a mouse stays out long enough to turn back');
+}
+{
+  const g=arena(450,4);
+  const mink=creature(g,'Mirror',450,0,4.1);
+  advance(g,15);
+  const before=mink.y;
+  g.aim=Math.PI/2;advance(g,12);
+  assert.ok(mink.y<before && g.y>before-4.1,'turning toward the seam brings both animals closer');
+  advance(g,24);
+  assert.ok(mink.eaten);
+}
+{
+  const g=arena(950,9);
+  const gecko=creature(g,'Hitch',950,0,3);
+  advance(g,80);
+  assert.ok(gecko.signal,'steady steering earns a ride');
+  g.aim=gecko.signal*.65;
+  advance(g,20);
+  assert.ok(gecko.signal*g.aim<0 && !gecko.eaten,'final gecko asks for the opposite turn');
+  g.aim=0;advance(g,75);
+  assert.ok(gecko.eaten,'S-turn spills the gecko into reach');
+}
+{
+  const g=arena(850,8);
+  const kite=creature(g,'Kite',849,5);
+  g.jump();advance(g,92);
+  assert.ok(kite.unreachable && !kite.eaten && kite.carry);
+  g.held=false;advance(g,66);
+  assert.ok(kite.eaten,'the squirrel lands ahead of a gliding player');
+}
+{
+  const g=arena(550,5);g.time=4;
+  const clock=creature(g,'Clock',555,0,5);
+  g.field(.01);assert.equal(g.hunter,clock);
+  for(let i=0;i<120;i++) g.field(1/60);
+  const x=clock.x,y=clock.y;
+  assert.equal(y,g.y+5,'the clock cannot advance during straight travel');
+  g.aim=.9;advance(g,7);
+  assert.ok(clock.x!==x || clock.y!==y,'steering powers the clock');
+  g.aim=g.angle;advance(g,2);
+  assert.ok(clock.frozen,'releasing the turn freezes it again');
+}
+{
+  const g=arena(448,4);g.time=4;
+  const viper=creature(g,'Viper',453,0,5);
+  g.field(.01);assert.equal(g.hunter,null,'no vibration without food');
+  creature(g,'apple',440);g.field(.01);
+  assert.equal(g.hunter,viper);assert.ok(viper.hidden);
+  const spot=g.x;
+  g.x+=4;
+  for(let i=0;i<132;i++) g.field(1/60);
+  assert.equal(viper.x,spot,'a later movement does not drag a marked strike');
+  assert.equal(g.p.level,449);
+}
+{
+  const g=arena(755,7);g.time=4;
+  const magpie=creature(g,'Magpie',760,0,5);
+  const apple=creature(g,'apple',750,0,3);
+  const spinner=creature(g,'Spinner',752,7,0);
+  g.field(.01);
+  assert.equal(magpie.snack,spinner,'the second magpie values a harder catch over a closer fruit');
+  for(let i=0;i<190;i++) g.field(1/60);
+  assert.ok(g.food.includes(apple) && g.food.includes(spinner),'guarding never steals food');
+}
+{
+  const g=arena(748,7);g.time=4;
+  const echo=creature(g,'Echo',754,0,5);
+  advance(g,2);
+  const origin=g.x;
+  g.aim=.6;advance(g,48);
+  assert.ok(echo.alert>1.2);
+  const end=echo.path[echo.path.length-1];
+  assert.ok(end.x-echo.x>2 && end.y-echo.y>1 && end.x-echo.x<=g.x-origin+.2,'drake reproduces the actual bend from its own position');
+}
+{
+  const g=arena(850,8);g.time=4;
+  const toad=creature(g,'Ripple',856,0,5);
+  g.field(.01);assert.ok(toad.alert>1.2);
+  const gap=toad.gap;
+  for(let i=0;i<132;i++) g.field(1/60);
+  assert.equal(g.p.level,850,'visible gap permits a grounded crossing');
+  assert.equal(toad.gap,gap,'the opening stays where it was advertised');
+}
+{
+  // Telegraph a real intercept, not the spot the player was standing on.
+  function crossLane(turn) {
+    const g=arena(135,1);g.time=4;
+    const ram=creature(g,'Ram',138,5,3);
+    advance(g,20);
+    assert.ok(ram.alert>0);
+    const end=ram.path[1],x=end.x,y=end.y;
+    g.aim=turn;
+    advance(g,30);
+    assert.equal(ram.path[1].x,x);assert.equal(ram.path[1].y,y);
+    advance(g,90);
+    return g.p.level;
+  }
+  assert.ok(crossLane(0)<135,'a lead charge punishes an ignored warning');
+  assert.equal(crossLane(-1.3),135,'steering alone avoids the locked charge');
 }
 {
   const p=newPlayer('Returning','fox');
