@@ -20,15 +20,21 @@ const emojis=['fox','panda','tiger_face','rabbit_face','frog','lion','unicorn','
 const img=(name,css='')=>`<img class="${css}" src="art/${name}.png" alt="">`;
 const clean=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 const key='sssnake:1';
-let profiles=[newPlayer('Milo','fox'),newPlayer('Luna','panda')];
+let profiles=[];
 let settings={sound:true,music:true,muted:false,calm:false,mirror:false,light:false,lang:/^(he|iw)\b/.test(navigator.language)?'he':'en'};
 let writable=true,last=0;
 try {
   const saved=JSON.parse(localStorage.getItem(key));
   if(saved) {
-    profiles=saved.profiles;restoreLayout(profiles,saved.cellSize);
-    for(const p of profiles) if(p.unlocked===undefined) p.unlocked=p.wins;
-    Object.assign(settings,saved.settings);last=saved.last;
+    // Only retire untouched starter cards from older installs.
+    for(const p of saved.profiles) {
+      if(!p.started && ((p.name==='Milo' && p.icon==='fox') || (p.name==='Luna' && p.icon==='panda'))) continue;
+      if(p.unlocked===undefined) p.unlocked=p.wins;
+      if(p===saved.profiles[saved.last]) last=profiles.length;
+      profiles.push(p);
+    }
+    restoreLayout(profiles,saved.cellSize);
+    Object.assign(settings,saved.settings);
   }
 } catch(e) { writable=false; $('#storage').hidden=false; }
 function save() {
@@ -144,6 +150,7 @@ function showHome() {
   renderPlayers();
 }
 function renderPlayers() {
+  $('#addPlayer').hidden=profiles.length===0;
   row.innerHTML=profiles.map((p,i)=>`<article class="card${p.started?' ongoing':''}">
     <button class="cardInfo" aria-label="${tr('Adventure of %',clean(p.name))}"><span class="avatar ${i%2?'alt':''}">${img(p.icon)}</span>
       <bdi class="person">${clean(p.name)}</bdi><span class="stats"><span>${img('star')}${tr('Level')} ${p.level}</span><span aria-label="${tr('Bosses beaten')}: ${p.wins}">${img('trophy')}<bdi dir="ltr">${p.wins}/10</bdi></span></span>
