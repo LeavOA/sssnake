@@ -28,6 +28,11 @@ const solidFragment=`
 precision mediump float;
 varying vec4 shade;
 void main(){gl_FragColor=shade;}`;
+const posterFragment=`
+precision mediump float;
+uniform sampler2D artwork;
+varying vec2 local;
+void main(){gl_FragColor=texture2D(artwork,.5+.5*vec2(-local.y,local.x));}`;
 const shadowFragment=`
 precision mediump float;
 varying vec4 shade;
@@ -36,12 +41,14 @@ void main(){gl_FragColor=vec4(shade.rgb,shade.a*(1.-smoothstep(.3,1.,dot(local,l
 
 // Convex kite outline in the shield's local XZ plane.
 const shieldEdge=[[0,1],[1,.68],[.93,-.12],[.73,-.53],[.43,-.78],[0,-1],[-.43,-.78],[-.73,-.53],[-.93,-.12],[-1,.68]];
+// Additional mesh builders run only on the first appearance of that shape.
+const forms={};
 // Unit meshes are shared by every model, including its small details.
 function geometry(kind) {
   const vertices=[],indices=[];
   const add=(x,y,z,nx=x,ny=y,nz=z)=>vertices.push(x,y,z,nx,ny,nz);
   const quad=(a,b,c,d)=>indices.push(a,b,c,c,b,d);
-  if(kind==='box'||kind==='ground'||kind==='shadow') {
+  if(kind==='box'||kind==='ground'||kind==='poster'||kind==='shadow') {
     for(let i=kind==='box'?0:5;i<6;i++) {
       const axis=i>>1,sign=i%2?1:-1,n=[0,0,0];n[axis]=sign;
       const first=vertices.length/6;
@@ -94,8 +101,8 @@ class Solids {
     this.canvas=canvas;
     this.gl=canvas.getContext('webgl',{alpha:preview,antialias:true,depth:true,powerPreference:'low-power'});
     this.groups={};
-    for(const name of ['ground','box','cone','cylinder','shield','detail','ell','shadow']) {
-      this.groups[name]={name,count:0,data:new Float32Array(stride*128)};
+    for(const name of ['ground','box','cone','cylinder','shield','detail','ell',...Object.keys(forms),'poster','shadow']) {
+      this.groups[name]={name,count:0,data:new Float32Array(stride*(forms[name]?4:128))};
     }
     if(this.gl) this.init(); else this.software=new PaintedSolids(canvas);
     canvas.addEventListener('webglcontextlost',e=>e.preventDefault());
@@ -115,17 +122,27 @@ class Solids {
       return {p,cam:gl.getUniformLocation(p,'camera')};
     };
     this.lit=program(solidFragment); this.shadowProgram=program(shadowFragment);
+    this.posterProgram=program(posterFragment);this.posterTexture=null;
     this.instanced=gl.getExtension('ANGLE_instanced_arrays');
-    for(const group of Object.values(this.groups)) {
-      const mesh=geometry(group.name);
-      group.vertex=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,group.vertex);gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.STATIC_DRAW);
-      group.index=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,group.index);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
-      group.size=mesh.indices.length;group.instances=gl.createBuffer();
-    }
-    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.clearColor(0,0,0,0);
+    for(const group of Object.values(this.groups)) group.vertex=null;
+    gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
+    // Match the water around the island in the transparent canvas fallback.
+    if(gl.getContextAttributes().alpha) gl.clearColor(0,0,0,0);
+    else gl.clearColor(88/255,215/255,223/255,1);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);
     if(this.instanced) for(let i=2;i<=5;i++) { gl.enableVertexAttribArray(i);this.instanced.vertexAttribDivisorANGLE(i,1); }
+  }
+  upload(group) {
+    const gl=this.gl,mesh=group.mesh||geometry(group.name);
+    group.vertex=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,group.vertex);gl.bufferData(gl.ARRAY_BUFFER,mesh.vertices,gl.STATIC_DRAW);
+    group.index=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,group.index);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,mesh.indices,gl.STATIC_DRAW);
+    group.size=mesh.indices.length;group.instances=gl.createBuffer();
+  }
+  form(name,x,y,z,a,b,c,color,yaw,pitch) {
+    const group=this.groups[name];
+    if(!group.mesh) group.mesh=forms[name]();
+    this.put(group,x,y,z,a,b,c,color,yaw,pitch);
   }
   begin(x,y,w,h,s) {
     this.x=x;this.y=y;this.w=w;this.h=h;this.scale=s;
@@ -153,6 +170,11 @@ class Solids {
     const dx=u-x,dy=v-y,dz=w-z,d=Math.hypot(dx,dy,dz);
     if(d>.0001) this.cyl((x+u)/2,(y+v)/2,(z+w)/2,r,r,d/2,color,Math.atan2(dy,dx),-Math.acos(dz/d));
   }
+  // One shared print per batch. Local X points down, local -Y reads left to right.
+  poster(x,y,z,w,h,yaw,image) {
+    this.posterImage=image;
+    this.put(this.groups.poster,x,y,z,h,w,.001,'#fff',yaw,-Math.PI/2);
+  }
   floor(x,y,a,b,color){this.put(this.groups.ground,x,y,-.01,a,b,.01,color,0,0,-1);}
   shadow(x,y,a,b,opacity=.29,yaw=0) {this.put(this.groups.shadow,x,y,.009,a,b,.001,'#174344',yaw,0,-opacity);}
   flush() {
@@ -163,6 +185,15 @@ class Solids {
     use(this.lit);
     for(const group of Object.values(this.groups)) {
       if(!group.count) continue;
+      if(!group.vertex) this.upload(group);
+      if(group===this.groups.poster) {
+        use(this.posterProgram);
+        if(!this.posterTexture) {
+          this.posterTexture=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,this.posterTexture);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,this.posterImage);
+          gl.generateMipmap(gl.TEXTURE_2D);
+        }
+      }
       if(group===this.groups.shadow) { use(this.shadowProgram);gl.enable(gl.BLEND);gl.depthMask(false); }
       gl.bindBuffer(gl.ARRAY_BUFFER,group.vertex);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,group.index);
       gl.vertexAttribPointer(0,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(1,3,gl.FLOAT,false,24,12);

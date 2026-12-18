@@ -38,17 +38,6 @@ function foeSegmentDistance(x,y,a,b) {
   const t=clamp((dx*u+dy*v)/(u*u+v*v||1),0,1);
   return (dx-u*t)**2+(dy-v*t)**2;
 }
-// Both endpoints can be legal while a diagonal clips the inner rim. The
-// smallest square radius along the segment occurs at an end or a diagonal.
-function foeInside(q,a,b) {
-  if(!habitatContains(q,b.x,b.y)) return false;
-  if(!q.zone) return true;
-  for(let s=-1;s<=1;s+=2) {
-    const u=a.x+s*a.y,v=b.x+s*b.y;
-    if(u*v<0 && Math.abs(a.x+(b.x-a.x)*u/(u-v))<rims[q.zone-1]+q.r) return false;
-  }
-  return true;
-}
 function foeObstacle(g,q,a,b) {
   for(const tile of g.tiles) {
     if(tile.type!=='Grove' && tile.type!=='Mud' && tile.type!=='Spikes') continue;
@@ -62,7 +51,7 @@ function foeClear(g,q,a,b) {
   const landing=foeLanding(q);
   // Only landing marks have to fit entirely on screen. A crossing stripe
   // may continue off the screen after it has crossed the player's path.
-  return foeInside(q,a,b) && Math.hypot(b.x-q.homeX,b.y-q.homeY)<=15 &&
+  return habitatContains(q,b.x,b.y) && Math.hypot(b.x-q.homeX,b.y-q.homeY)<=15 &&
     (!landing || g.inView(b.x,b.y)) && !foeObstacle(g,q,landing?b:a,b);
 }
 const waveHalfGap=1.05,waveLimit=11,waveSpeed=8;
@@ -88,7 +77,7 @@ function foeEscape(g,q,turn) {
     const step=.09*pace*(g.effects.Speed>t?1.75:g.effects.Slow>t?.55:1);
     x+=step*Math.cos(a);y+=step*Math.sin(a);
     const edge=Math.max(Math.abs(x),Math.abs(y));
-    if(edge>g.limit-r-.42 || q.zone && edge<rims[q.zone-1]+r+.2) return false;
+    if(edge>g.limit-r-.42) return false;
     if((x-q.x)**2+(y-q.y)**2<reach*reach) return false;
     for(let i=5;i<g.body.length;i++) {
       const b=g.body[i];
@@ -189,7 +178,7 @@ function foeSnack(g,q,from,skip) {
   const ambush=q.rank===4 && q.leg>0,u=ambush && Math.cos(g.angle),v=ambush && Math.sin(g.angle);
   let best=null,score=-Infinity,ahead=false;
   for(const f of g.food) {
-    if(f===skip || f.kind===3 || f.zone!==q.zone || f.n>g.p.level || f.hidden || f.unreachable) continue;
+    if(f===skip || f.kind===3 || f.n>g.p.level || f.hidden || f.unreachable) continue;
     const d=distance(from,f);
     if(d<.5 || d>14 || !foeClear(g,q,from,f)) continue;
     const forward=ambush && (f.x-g.x)*u+(f.y-g.y)*v>0;
@@ -199,7 +188,7 @@ function foeSnack(g,q,from,skip) {
   return best;
 }
 function foeMeal(g,q,mark) {
-  return mark && g.time-mark.time<7 && distance(q,mark)<14 && g.inView(mark.x,mark.y) && foeInside(q,q,mark);
+  return mark && g.time-mark.time<7 && distance(q,mark)<14 && g.inView(mark.x,mark.y) && habitatContains(q,mark.x,mark.y);
 }
 // All targets are copied at lock. A fleeing snack or another bite never moves
 // the aim of an attack whose marks have already appeared on the ground.
@@ -414,7 +403,7 @@ function hunt(g,q,d,dt) {
   if(g.hunter!==q) {
     const range=art==='Viper'?12:art==='Magpie'?9:art==='snake'?5.5:7;
     if(!g.hunter && g.time>=g.peaceUntil && q.cool<=0 && d<range && d>g.radius+q.r+.7 &&
-       g.p.level>=5 && g.hurt<=0 && g.dashTime<=0 && q.zone===g.stage && region(g.x,g.y)===q.zone &&
+       g.p.level>=5 && g.hurt<=0 && g.dashTime<=0 &&
        !g.effects.Shield && g.inView(q.x,q.y) && (art!=='Viper'||g.meal)) {
       if(foePlan(g,q)) {g.hunter=q;q.timeout=art==='Clock'?6:art==='Swing'?13:11;return;}
       resetFoe(q);q.cool=.42;
@@ -428,8 +417,7 @@ function hunt(g,q,d,dt) {
     return;
   }
   q.timeout-=dt;
-  if(q.timeout<=0 || d>(art==='snake'?8:14) || home>15 || g.effects.Shield || region(g.x,g.y)!==q.zone ||
-     !g.inView(q.x,q.y)) {endHunt(g);return;}
+  if(q.timeout<=0 || d>(art==='snake'?8:14) || home>15 || g.effects.Shield || !g.inView(q.x,q.y)) {endHunt(g);return;}
   if(q.recording) {foeReplay(g,q,dt);return;}
   if(q.hold>0) {
     q.hold-=dt;
@@ -486,6 +474,11 @@ function foeRipple(m,q) {
     foeArrow(m,q.x+5*Math.cos(q.nextGap),q.y+5*Math.sin(q.nextGap),q.nextGap,foeGold);
   }
 }
+function swingPost(m,q) {
+  m.frame(q.post.x,q.post.y);
+  m.cyl(0,0,.52,.34,.34,.52,'#8b5036');m.cyl(0,0,1.07,.38,.38,.1,foeGold);
+  m.rod(0,0,.68,q.x-q.post.x,q.y-q.post.y,.55*q.r,.1,'#bd813f');
+}
 function foeCues(m,g,q,t) {
   if(g.hunter!==q) return;
   if(q.recording) {
@@ -509,11 +502,7 @@ function foeCues(m,g,q,t) {
     return;
   }
   const reach=foeReach(g,q),last=path[path.length-1];
-  if(q.post) {
-    m.frame(q.post.x,q.post.y);
-    m.cyl(0,0,.52,.34,.34,.52,'#8b5036');m.cyl(0,0,1.07,.38,.38,.1,foeGold);
-    m.rod(0,0,.68,q.x-q.post.x,q.y-q.post.y,.55*q.r,.1,'#bd813f');
-  }
+  if(q.post) swingPost(m,q);
   if(foeLanding(q)) {
     ring(m,last.x,last.y,.08,reach,foeRed,20);
     if(q.alert>0) {

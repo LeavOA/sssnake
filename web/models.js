@@ -247,7 +247,8 @@ function toyEye(m,x,y,z,s,r) {
   m.ell(x+.66*r,y+(.28*s-.22)*r,z+.73*r,.34*r,.34*r,.34*r,'#ffffff');
 }
 
-function preyModel(m,art,t) {
+function preyModel(m,art,t,type,bonus=false) {
+  if(bonus) return bonusTreat(m,type);
   switch(art) {
     case 'apple':
       m.ell(0,0,.715,.815,.826,.702,'#ee1f46');

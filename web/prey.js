@@ -12,18 +12,11 @@ function resetPrey(q) {
 function preyMode(q,mode) { q.mode=mode;q.age=0; }
 function preyAngle(a) { return Math.atan2(Math.sin(a),Math.cos(a)); }
 
-// Choose the lane before showing a destination. At an inside corner both
-// ends must share a safe half-plane, not just be legal points on the map.
+// Pick a lane that fits inside the perimeter before showing the destination.
 function preyLane(q,a,len,fromX=q.x,fromY=q.y) {
   for(let i=0;i<4;i++) {
     const b=a+(i===3?Math.PI:escapeTurns[i]),x=fromX+len*Math.cos(b),y=fromY+len*Math.sin(b);
-    if(!habitatContains(q,x,y)) continue;
-    if(q.zone) {
-      const edge=rims[q.zone-1]+q.r;
-      if(!(fromX>=edge && x>=edge || fromX<=-edge && x<=-edge ||
-           fromY>=edge && y>=edge || fromY<=-edge && y<=-edge)) continue;
-    }
-    return b;
+    if(habitatContains(q,x,y)) return b;
   }
   return null;
 }
@@ -325,16 +318,9 @@ function mirrorMink(g,q,d,dt,speed) {
 }
 // Leave clearance for the entire circuit, even at a habitat corner.
 function preyHub(q,rx,ry) {
-  const outer=rims[q.zone]-q.r;
+  const outer=arenaRadius-q.r;
   q.hubX=clamp(q.homeX,rx-outer,outer-rx);
   q.hubY=clamp(q.homeY,ry-outer,outer-ry);
-  if(q.zone) {
-    const inner=rims[q.zone-1]+q.r;
-    if(Math.abs(q.hubX)<inner+rx && Math.abs(q.hubY)<inner+ry) {
-      if(Math.abs(q.hubX)>Math.abs(q.hubY)) q.hubX=Math.sign(q.hubX)*(inner+rx);
-      else q.hubY=Math.sign(q.hubY)*(inner+ry);
-    }
-  }
 }
 function flowerSpinner(q,dt) {
   if(!q.mode) {

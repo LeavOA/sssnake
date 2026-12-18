@@ -64,6 +64,21 @@ function warning(m,q,len,radius) {
   for(const side of [-1,1]) m.box(len*.5,side*radius,0,len*.5,.052,.038,'#fa3c46');
   for(let x=1;x<len;x+=.88) for(const sign of [-1,1]) m.box(x,sign*.24,0,.064,.31,.04,'#ff6331',sign*.62);
 }
+function treasureModel(m) {
+  m.cyl(0,0,0,.43,.43,.12,'#f28a13',0,Math.PI/2);
+  m.cyl(0,0,0,.35,.35,.136,'#ffe033',0,Math.PI/2);
+}
+function coinModel(m) {
+  m.cyl(0,0,0,.36,.36,.091,'#ffad11',0,Math.PI/2);m.cyl(0,0,0,.265,.265,.11,'#fff241',0,Math.PI/2);
+}
+function answerModel(m,wrong) {
+  m.cyl(0,0,.14,1,1,.17,'#fff2ab');m.ell(0,0,.93,.97,.97,.96,wrong?'#a85c75':'#227fd3');
+}
+function powerModel(m,type,x,y,z,a) {
+  m.frame(x,y);m.shadow(0,0,.81,.8);
+  m.cyl(0,0,.1,.67,.67,.105,gemColor[type]);m.cyl(0,0,.21,.59,.59,.03,'#fff4c6');
+  m.frame(x,y,z,a,.94);pickupModel(m,type);
+}
 class Scene {
   constructor(canvas) {
     this.m=new Solids(canvas);
@@ -108,44 +123,36 @@ class Scene {
     const s=this.s=Math.min(w/12.4,h/10.7,98)/(1+g.factor*.53);
     c.clearRect(0,0,w,h);m.begin(g.x,g.y,w,h,s);
     landscape(m,g,this.visible);
-    // Keep the next zone alive beyond the wall, but never draw an
-    // encounter where the boss or victory run has disabled interactions.
-    const cleared=g.boss || g.p.exit ? g.stage : -1;
     for(const q of g.tiles) {
       if(!this.visible(q.x,q.y,3.8)) continue;
-      if(q.zone<=cleared) continue;
       tiles(m,q,q.type==='Arrows'?t:g.time);
     }
     for(const q of g.items) {
-      if(q.zone<=cleared || !this.visible(q.x,q.y,2)) continue;
+      if(!this.visible(q.x,q.y,2)) continue;
       if(q.type==='Treasure') {
         const rise=spike(g.time+q.pad.phase);
         if(rise<1) {
           const z=(1.02+.09*Math.sin(t*5))*(1-rise);
           m.frame(q.x,q.y,z,t*3);
-          m.cyl(0,0,0,.43,.43,.12,'#f28a13',0,Math.PI/2);
-          m.cyl(0,0,0,.35,.35,.136,'#ffe033',0,Math.PI/2);
+          treasureModel(m);
           if(!rise) label(c,'+10',this.X(q.x,q.y),this.Y(q.x,q.y,z+.99),Math.max(17,s*.46),'#ffe95d');
         }
         continue;
       }
-      m.frame(q.x,q.y);m.shadow(0,0,.81,.8);
       const z=1+.09*Math.sin(t*3+q.phase);
-      m.cyl(0,0,.1,.67,.67,.105,gemColor[q.type]);m.cyl(0,0,.21,.59,.59,.03,'#fff4c6');
-      m.frame(q.x,q.y,z,-Math.PI/4+.31*Math.sin(t*2),.94);pickupModel(m,q.type);
+      powerModel(m,q.type,q.x,q.y,z,-Math.PI/4+.31*Math.sin(t*2));
       if(!duration[q.type]) label(c,q.type,this.X(q.x,q.y),this.Y(q.x,q.y,z+.88),Math.max(16,s*.41));
     }
     for(const q of g.coins) {
       if(q.life<2 && Math.sin(t*14)<0) continue;
       m.frame(q.x,q.y);m.shadow(0,0,.42,.36);
-      m.frame(q.x,q.y,.41,t*4);m.cyl(0,0,0,.36,.36,.091,'#ffad11',0,Math.PI/2);m.cyl(0,0,0,.265,.265,.11,'#fff241',0,Math.PI/2);
+      m.frame(q.x,q.y,.41,t*4);coinModel(m);
       label(c,'+'+q.value,this.X(q.x,q.y),this.Y(q.x,q.y,.92),Math.max(12,.33*s),'#ffe85b');
     }
     let nearest=null,best=Infinity;
     for(const q of g.food) {
-      if(q.zone<=cleared) continue;
       const safe=q.n<=g.p.level,r=q.r;
-      if(best && safe && !q.hidden && q.zone<=g.stage) {
+      if(best && safe && !q.hidden && !q.bonus) {
         const x=this.X(q.x,q.y),y=this.Y(q.x,q.y,r);
         if(x>25 && x<w-25 && y>110 && y<h-80) best=0;
         else {
@@ -166,8 +173,8 @@ class Scene {
       m.frame(q.x,q.y,hop,q.kind?q.a:.45,r);
       if(q.kind===3) foeBody(m,q,t,active);
       else if(q.kind) preyBody(m,q,t);
-      else preyModel(m,q.art,t+q.phase);
-      if(q.zone>g.stage) continue;
+      else preyModel(m,q.art,t+q.phase,q.type,q.bonusFood);
+      if(q.bonus) continue;
       const x=this.X(q.x,q.y),size=Math.max(15,s*.36);
       const y=this.Y(q.x,q.y,r*(q.kind?2.94:2.55)+hop)-size*.69;
       if(q.art==='Runner' && (q.effort>0 || q.tired>0)) {
@@ -177,7 +184,7 @@ class Scene {
         c.fillRect(x-width/2,top,width*(q.tired>0?1-q.tired/restTime:1-q.effort/pursuitTime),5);
       }
       // The large number is always the comparison. Gold +N is the bite value.
-      const gain=g.biteValue(q);
+      const gain=q.value;
       if(gain>1) {
         const dx=size*(.34*String(q.n).length+(safe?1.12:1.68));
         label(c,'+'+gain,x+dx,y,Math.max(12,size*.74),'#ffe869','#623915',3.5);
@@ -195,7 +202,6 @@ class Scene {
     if(best && nearest) this.pointer(this.X(nearest.x,nearest.y),this.Y(nearest.x,nearest.y,nearest.r),String(nearest.n),'#a7ee64');
     if(g.boss) this.battle(g,t);
     this.player(g,t);
-    if(g.p.exit) this.exitArrow(g,t);
     for(const q of g.particles) {
       const r=q.life*.24;
       m.frame(q.x,q.y,.26+Math.sin(q.life/.55*Math.PI)*1.73,q.life*6);m.box(0,0,0,r,r,r,q.color,0,q.life*9);
@@ -225,11 +231,11 @@ class Scene {
       const x=this.X(q.x,q.y),y=this.Y(q.x,q.y,1.15);
       this.pointer(x,y,String(q.n),'#ffdc43',this.missionBottom+15);
       m.frame(q.x,q.y);m.shadow(0,0,1.18,1.18);
-      m.cyl(0,0,.14,1,1,.17,'#fff2ab');m.ell(0,0,.93,.97,.97,.96,q.wrong?'#a85c75':'#227fd3');
+      answerModel(m,q.wrong);
       label(c,String(q.n),x,y,Math.max(19,s*.7));
     }
   }
-  player(g,t) {
+  playerBody(g,t) {
     const m=this.m,r=g.radius,skin=g.p.skin,lift=g.height;
     const trail=g.body;
     for(let i=trail.length-1;i>=0;i--) {
@@ -248,6 +254,10 @@ class Scene {
     m.frame(g.x,g.y);m.shadow(.1,-.04,head*1.45,head*1.27,.32,g.angle);
     const jaw=g.jaw;
     m.frame(g.x,g.y,lift+.13*head*jaw,g.angle,head);snakeHead(m,skin,t,jaw);
+  }
+  player(g,t) {
+    const m=this.m,r=g.radius,lift=g.height,head=r*1.38;
+    this.playerBody(g,t);
     m.frame();
     if(g.effects.Shield || g.dashTime>0 || g.hurt>0 && t>0) {
       ring(m,g.x,g.y,lift+r*1.1,r*1.82,g.effects.Shield?'#69eaff':'#fffaa6');
@@ -255,23 +265,6 @@ class Scene {
     if(g.effects.Magnet) ring(m,g.x,g.y,.09,.12+(1-t%1)*g.magnetRange,'#f5c2ff',24);
     const size=Math.max(20,this.s*.48);
     pill(this.c,String(g.p.level),this.w/2,this.Y(g.x,g.y,lift+head*2.79)-size*.85,size,'#ffde38',ink,ink);
-  }
-  exitArrow(g,t) {
-    // Project the outward normal of the nearest side of the square rim.
-    // Unlike offscreen pointers, this stays by the head right up to impact.
-    const alongX=Math.abs(g.x)>Math.abs(g.y),sign=Math.sign(alongX?g.x:g.y)||1;
-    const c=this.c,scale=clamp(Math.min(this.w,this.h)/520,.7,1.6);
-    c.save();c.translate(this.w/2,this.h*.54);
-    c.rotate(Math.atan2(sign*isoY,sign*(alongX?isoX:-isoX)));
-    c.translate(Math.max(42*scale,this.s*g.radius*1.74)+scale*5*Math.sin(t*5),0);
-    c.scale(scale,scale);
-    c.beginPath();c.moveTo(0,-11);c.lineTo(27,-11);c.lineTo(24,-24);
-    c.lineTo(62,0);c.lineTo(24,24);c.lineTo(27,11);c.lineTo(0,11);c.lineTo(7,0);c.closePath();
-    c.strokeStyle=ink;c.lineWidth=10;c.stroke();
-    c.fillStyle='#ffc32c';c.fill();c.strokeStyle='#fff6a5';c.lineWidth=3;c.stroke();
-    c.beginPath();c.moveTo(14,0);c.lineTo(42,0);c.strokeStyle=ink;c.lineWidth=4;c.stroke();
-    c.beginPath();c.moveTo(35,-7);c.lineTo(44,0);c.lineTo(35,7);c.stroke();
-    c.restore();
   }
   pointer(x,y,text,color='#ffdc43',top=110) {
     const w=this.w,h=this.h;

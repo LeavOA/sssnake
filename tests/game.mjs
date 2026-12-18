@@ -4,7 +4,7 @@ import {runInNewContext} from 'node:vm';
 import './foes.mjs';
 
 const code=['words','game','prey','foes'].map(name=>readFileSync(new URL(`../web/${name}.js`,import.meta.url),'utf8')).join('\n');
-const {Adventure,newPlayer,freshRun,finishRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,translate,productText}=runInNewContext(`
+const {Adventure,newPlayer,freshRun,finishRun,spike,skins,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,translate,productText}=runInNewContext(`
   let seed=123;
   Math.random=()=> (seed=seed*16807%2147483647)/2147483647;
   ${code}
@@ -13,18 +13,16 @@ const {Adventure,newPlayer,freshRun,finishRun,spike,skins,rims,region,sizeAt,scr
     const q=question(stage,round);
     return {display:bossPrompt(q),clip:q.clip};
   }
-  ;({Adventure,newPlayer,freshRun,finishRun,spike,skins,rims,region,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,productText,
+  ;({Adventure,newPlayer,freshRun,finishRun,spike,skins,sizeAt,screenAngle,cellSize,restoreLayout,askBoss,habitats,cheers,victoryCheers,productText,
     translate(lang,text) { language=lang;return tr(text); }})
 `);
 const events=[];
 const track=(...e)=>events.push(e);
 function arena(level=1,zone=0) {
   const p=newPlayer('Player','fox'); p.level=level;p.wins=zone;
-  if(zone) p.pos={x:-10,y:40-rims[zone],angle:0};
+  if(zone) p.pos={x:-10,y:-20,angle:0};
   const g=new Adventure(p,track);
-  // Keep the surrounding cells loaded but empty so the scenario has no
-  // unrelated encounters when movement crosses a streaming boundary.
-  for(const q of g.cells.values()) q.list=null;
+  g.cells.clear();
   g.food.length=g.items.length=g.tiles.length=0;g.hurt=0;
   return g;
 }
@@ -139,10 +137,10 @@ for(const [first,last] of [[2,3],[3,2],[3,3],[2,2]]) {
   assert.equal(rival.p.level,12,'oversized prey no longer ambush the player');
   assert.ok(prey.n>rival.p.level);
   const idle=new Adventure(newPlayer('Drift','fox'),track);
-  const objects=[...idle.food,...idle.items,...idle.tiles].filter(q=>q.zone===0);
+  const objects=[...idle.food,...idle.items,...idle.tiles];
   assert.equal(objects.length,52,'twice as many encounters without shrinking the zone');
   assert.equal(idle.limit,60);
-  for(const q of objects) assert.equal(region(q.x,q.y),0);
+  for(const q of objects) assert.ok(Math.max(Math.abs(q.x),Math.abs(q.y))<idle.limit);
   advance(idle,30*60);
   assert.ok(idle.p.best<25,'hands off is not a winning strategy');
 }
@@ -298,21 +296,19 @@ for(const [first,last] of [[2,3],[3,2],[3,3],[2,2]]) {
   assert.equal(resume.p.sightings[ram.key],undefined);
 }
 {
-  // Sample actual streamed cells rather than assuming every guide entry is reachable.
+  // The single arena must contain the entire guide roster for its stage.
   for(let zone=0;zone<10;zone++) {
     const p=newPlayer('Tracker','frog');p.wins=zone;p.level=zone*100+35;
     const g=new Adventure(p,track),found=new Set(),roster=habitats[zone];
-    const edge=rims[zone]-cellSize;
-    for(const side of [-1,1]) for(let x=-edge;x<=edge;x+=cellSize*6) {
-      g.x=x;g.y=side*edge;g.stream();
-      for(const q of g.food) {
-        if(q.zone!==zone || !q.kind) continue;
-        found.add(q.art);
-        assert.ok(q.value>=3 && q.value<=12 && q.n<g.target);
-        assert.equal(region(q.x,q.y),zone);
-        if(q.art==='Bolt') assert.equal(q.pad.type,'Arrows');
-        if(q.kind===3) assert.ok(q.n>p.level && q.n<=p.level+12);
-      }
+    assert.equal(g.limit,60);
+    for(const q of g.cells.values()) {
+      assert.equal(q.zone,zone);
+      assert.ok(Math.max(Math.abs(q.x),Math.abs(q.y))+(q.r||0)<g.limit);
+      if(!q.kind) continue;
+      found.add(q.art);
+      assert.ok(q.value>=3 && q.value<=12 && q.n<g.target);
+      if(q.art==='Bolt') assert.equal(q.pad.type,'Arrows');
+      if(q.kind===3) assert.ok(q.n>p.level && q.n<=p.level+12);
     }
     assert.ok(roster.wild.length>=2 && roster.wild.length<=5);
     assert.deepEqual([...roster.prey],[...roster.wild,'Bolt']);
@@ -348,13 +344,6 @@ for(const [first,last] of [[2,3],[3,2],[3,3],[2,2]]) {
   }
   assert.equal(g.p.level,991,'a triple on the royal catch awards 36');
   assert.equal(g.p.multi,1);
-}
-{
-  const g=arena(150,1);
-  g.x=-10;g.y=-10;
-  g.place({i:-1,j:-1,x:g.x,y:g.y,zone:0,phase:0},'Runner',0);
-  g.field(.01);
-  assert.equal(g.p.level,151,'revisiting earlier bands gives only one growth, even on a specialty catch');
 }
 {
   const g=arena(150,1);
@@ -412,7 +401,7 @@ for(const [first,last] of [[2,3],[3,2],[3,3],[2,2]]) {
         if(side && next!==side) crossings++;
         side=next;
       } else if(q.x<x) straight+=x-q.x;
-      assert.equal(region(q.x,q.y),zone);
+      assert.ok(Math.max(Math.abs(q.x),Math.abs(q.y))+q.r<=g.limit);
     } while(q.gate!==0 && frames<600);
     assert.ok(frames<600,'repeats its track');
     const speed=60*length/frames;
@@ -546,36 +535,34 @@ for(const zone of [4,5]) {
 }
 {
   const p=newPlayer('Returning','fox');
-  p.wins=1;p.level=113;p.pos={x:-14,y:5,angle:.6};p.holes=[{wall:-12,axis:'x',center:5}];
-  restoreLayout([p]);restoreLayout([p],cellSize);
-  const g=new Adventure(p,track);
-  assert.equal(region(g.x,g.y),1);assert.equal(g.holes[0].wall,-rims[0]);
-  assert.ok(Math.abs(g.holes[0].center-g.y)<=1,'saved breach stays opposite player after upgrade and reload');
+  p.pos={x:-5,y:7,angle:.6};
+  restoreLayout([p],10);restoreLayout([p],cellSize);
+  assert.equal(p.pos.x,-10);assert.equal(p.pos.y,14);
 }
-{
+for(const exit of [true,false]) {
   const p=newPlayer('Explorer','bear');
-  p.wins=1;p.level=135;p.pos={x:35,y:7,angle:1};p.holes=[{wall:30,axis:'x',center:7}];
-  restoreLayout([p],10);
+  p.wins=5;p.level=exit?500:545;p.exit=exit;p.pos={x:285,y:5,angle:1};
+  p.holes=[{wall:60,axis:'x',center:7}];p.sightings={'0,0':25};
+  restoreLayout([p],cellSize);
   const g=new Adventure(p,track);
-  assert.equal(g.x,70);assert.equal(g.y,14);assert.equal(g.holes[0].wall,rims[0]);
-  assert.ok(Math.abs(g.holes[0].center-g.y)<=1,'breach remains aligned after doubling distances');
+  assert.equal(g.stage,5);assert.equal(g.target,600);assert.ok(!g.boss);
+  assert.ok(Math.max(Math.abs(g.x),Math.abs(g.y))<g.limit);
+  assert.ok(!('holes' in p) && !('exit' in p));assert.ok(g.food.every(q=>q.n>=500));
 }
-for(const [x,y] of [[1,0],[0,1],[-1,0],[0,-1]]) {
-  const p=newPlayer('Explorer','bear');p.level=100;p.exit=true;p.wins=1;
-  const inner=rims[0]-2,outer=rims[0]+2;
-  p.pos={x:x*inner,y:y*inner,angle:Math.atan2(y,x)};
-  const g=new Adventure(p,track),behind=g.body[2];
-  const outside=g.cells.get(Math.floor(x*outer/cellSize)+','+Math.floor(y*outer/cellSize));
-  assert.equal(outside.zone,1);
-  for(let j=0;j<34;j++) {
-    const before={x:g.x,y:g.y};g.tick(1/60);
-    assert.ok(Math.hypot(g.x-before.x,g.y-before.y)<.08,'no teleport or pause');
+for(const [x,y] of [[1,0],[0,1],[-1,0],[0,-1],[1,-1]]) {
+  const g=arena(950,9);
+  g.x=x*(g.limit-1.4);g.y=y*(g.limit-1.4);g.aim=g.angle=Math.atan2(y,x);
+  g.dash();g.jump();
+  for(let j=0;j<60;j++) {
+    g.tick(1/60);
+    assert.ok(Math.max(Math.abs(g.x),Math.abs(g.y))+g.radius<g.limit,'even gliding sprints stay inside');
+    assert.equal(g.stage,9);
   }
-  assert.equal(g.stage,1);assert.equal(region(g.x,g.y),1);assert.equal(g.body[2],behind);
-  assert.equal(g.cells.get(outside.i+','+outside.j),outside,'same outside terrain and actors survive crossing');
-  assert.ok(p.holes.length>0);g.checkpoint();
-  const resume=new Adventure(JSON.parse(JSON.stringify(p)),track);
-  assert.equal(resume.x,g.x);assert.equal(resume.y,g.y);assert.equal(resume.holes.length,g.holes.length);
+  assert.ok([...g.food,...g.items,...g.tiles].every(q=>Math.max(Math.abs(q.x),Math.abs(q.y))<g.limit));
+  g.checkpoint();
+  const saved=JSON.parse(JSON.stringify(g.p));restoreLayout([saved],cellSize);
+  const resume=new Adventure(saved,track);
+  assert.equal(resume.x,g.x);assert.equal(resume.y,g.y);
 }
 {
   const g=arena(100);
@@ -594,19 +581,26 @@ for(let i=1;i<=10;i++) {
     const correct=game.answers.find(q=>q.n===game.challenge.answer),wrong=game.answers.find(q=>q!==correct);
     game.x=wrong.x;game.y=wrong.y;game.fight(.01);assert.equal(game.p.stars,round);
     assert.equal(events.at(-1)[0],'miss');
-    game.x=correct.x;game.y=correct.y;game.fight(.01);assert.equal(game.p.stars,(round+1)%3);
+    game.x=correct.x;game.y=correct.y;
+    const tail=game.body[2];
+    game.fight(.01);assert.equal(game.p.stars,(round+1)%3);
+    assert.equal(game.x,correct.x);assert.equal(game.y,correct.y);assert.equal(game.body[2],tail);
     if(round<2) assert.equal(events.at(-1)[0],'star');
   }
   assert.equal(game.p.wins,i);assert.equal(events.at(-1)[0],'win');assert.equal(events.at(-1)[1],i);
   assert.equal(game.p.skin,0,'winning does not change the current skin');
   assert.equal(game.p.unlocked,i);
   if(i<10) {
-    game=new Adventure(game.p,track); assert.ok(game.p.exit && !game.boss);
-    game.x=0;game.y=1-rims[i-1];game.angle=game.aim=-Math.PI/2;
-    advance(game,18);assert.equal(game.stage,i);assert.equal(game.p.exit,false);
+    assert.equal(game.stage,i);assert.equal(game.target,(i+1)*100);
+    assert.ok(game.food.length>0 && game.food.every(q=>q.zone===i));
+    assert.ok(!game.bonus && !game.p.bonusSpawned);
+    const saved=JSON.parse(JSON.stringify(game.p));restoreLayout([saved],cellSize);
+    game=new Adventure(saved,track);
+    assert.equal(game.stage,i);assert.ok(!game.boss);
     game.hurt=0;game.damage(0,'hit');assert.equal(game.p.level,i*100,'unlocked milestone stays banked');
   }
 }
+assert.equal(game.stage,9);assert.ok(game.food.length && game.food.every(q=>q.zone===9));
 game.grow(24);assert.equal(game.p.level,1000);assert.ok(!game.boss && game.finished);
 {
   const board=[],run=game.p.run;
@@ -631,5 +625,23 @@ assert.equal(replay.unlocked,10);assert.equal(replay.name,game.p.name);assert.eq
 assert.equal(replay.snacks,game.p.snacks);assert.equal(replay.pos,undefined);
 assert.equal(replay.run.seconds,0);assert.deepEqual(Object.keys(replay.run.counts),[]);
 const restarted=new Adventure(JSON.parse(JSON.stringify(replay)),track);
-assert.equal(restarted.p.skin,10);assert.equal(restarted.stage,0);assert.equal(restarted.holes.length,0);
-console.log('Passed: comparisons, growth, powers, hazards, cuts, recovery, saved battles, ten boss rewards, gates and cap.');
+assert.equal(restarted.p.skin,10);assert.equal(restarted.stage,0);
+{
+  const g=arena(50);g.p.id=1234;g.field(.01);
+  assert.ok(g.bonus && g.bonus.bonusName,'the halfway threshold spawns a bonus creature');
+  assert.equal(g.bonus.drops,0);
+  g.bonus.mode='escape';g.bonus.dropTime=2.99;g.bonus.x=g.x+2;g.bonus.y=g.y;
+  g.field(.02);
+  assert.equal(g.bonus.drops,1,'bonus drops food on a three-second cadence');
+  const snack=g.food.find(q=>q.bonusFood);
+  assert.ok(snack && snack.value===5,'bonus trail food is worth five');
+  snack.x=g.x;snack.y=g.y;g.field(.01);
+  assert.equal(g.p.level,55,'eating bonus food adds five levels');
+  const creature=g.bonus;
+  creature.x=g.x;creature.y=g.y;g.field(.01);
+  assert.equal(g.bonus,null,'eating the bonus creature ends its trail');
+  assert.equal(g.p.level,55,'eating the creature gives no growth');
+  const next=arena(49);next.field(.01);
+  assert.ok(!next.bonus,'no bonus appears before halfway');
+}
+console.log('Passed: comparisons, growth, powers, hazards, cuts, recovery, saved battles, ten boss rewards, fixed perimeter, stage changes, cap and bonus trail.');

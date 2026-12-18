@@ -141,7 +141,7 @@ function help(close) {
     [icon('jump'),'Pace birds','Follow the blue bird until it pants. It matches your speed, then stops for a rest.'],
     ['<img src="art/mascot.svg" alt="">','Who’s chasing who?','Only one foe attacks at a time. Dodge the red ring. Reach its number and it runs from you!'],
     ...[['Shield','Bump into danger without losing growth.'],['Speed','Race ahead, just like on arrow pads.'],['Magnet','Pull in nearby food and dropped gold.']].map(([k,text])=>[`<img src="${pickupImage(k)}" alt="">`,k,text]),
-    [img('crown'),'Meet the bosses','Every 100 levels, eat three correct answers. Break through any golden wall!']
+    [img('crown'),'Meet the bosses','Every 100 levels, eat three correct answers. Beat the boss and the world changes around you!']
   ];
   dialog('How to play',`<button id="openWildlife" class="secondary">${img('lady_beetle')}${tr('Wildlife guide')}${icon('play')}</button>`+
     instructions.map(([image,title,text])=>`<div class="guide"><span>${image}</span><span><b>${tr(title)}</b>${tr(text)}</span></div>`).join('')+button('done','Got it!'),close);
@@ -272,21 +272,20 @@ function fieldGuide(close) {
     function entry(id) {
       const rank=rankOf(id,zone),value=wildlife[id].values[rank-1];
       const name=id==='Runner' && rank===5?'Royal Pace Bird':notes[id][0];
-      const bite=game?game.biteValue({zone,value}):value;
       return `<article data-animal="${id}">
-        <div class="specimen"><img alt="" src="${wildlifeImage(id,rank)}"><b class="bite" dir="ltr">+${bite}</b></div>
+        <div class="specimen"><img alt="" src="${wildlifeImage(id,rank)}"><b class="bite" dir="ltr">+${value}</b></div>
         <div><h4>${tr(name)}</h4>${tr(notes[id][rank])}</div></article>`;
     }
     $('#roster').innerHTML=`<section><h3>${tr('Prey')}</h3>${h.prey.map(entry).join('')}</section>
       <section class="foes"><h3>${tr('Foes')}</h3>${h.foes.map(entry).join('')}
-        <div class="fruitNote">${img('red_apple')}${tr('Fruit gives +1. So does every catch in a zone you’ve left behind.')}</div>
+        <div class="fruitNote">${img('red_apple')}${tr('Fruit gives +1.')}</div>
       </section>`;
   }
   picker.onchange=()=>show(picker.selectedIndex);
   $('#prevZone').onclick=()=>show((picker.selectedIndex+zones.length-1)%zones.length);
   $('#nextZone').onclick=()=>show((picker.selectedIndex+1)%zones.length);
   $('#done').onclick=backToHelp;
-  show(game?region(game.x,game.y):0);
+  show(game?game.stage:0);
 }
 function scrollControls() {
   const offset=Math.abs(row.scrollLeft);
@@ -373,19 +372,29 @@ function wardrobe(p,close,choosing=false) {
     profiles[profiles.indexOf(p)]=next;start(next);
   };
 }
-function victory(i) {
+const crossfade=$('#crossfade');
+async function victory(i) {
   stop();
   $('#toast').hidden=true;
-  hud();
-  if(i===10) {
+  if(game.finished) {
     finishRun(game.p,leaderboard);
-    save();
+    save();hud();scene.draw(game,true);
     showFinale(game.p);
     if(audio && settings.music && !settings.muted) finaleMusic(audio);
     return;
   }
+  // Commit the reward first. Keep the last battle frame until the iris covers it.
   save();
-  dialog(game.newUnlock?'New skin!':'Boss beaten!',`<img class="reward" src="${preview(i)}" alt=""><h2>${tr(skins[i][0])}</h2><p class="perk">${tr(perks[i])}</p>${game.newUnlock?`<p>${tr('Available when you start a new game.')}</p>`:''}<p>${tr('Break any gold wall!')}</p>${button('continue','Continue')}`,null);
+  crossfade.firstElementChild.textContent=tr('Moving to the next level!');
+  crossfade.lastElementChild.textContent=tr(zones[game.stage]);
+  crossfade.hidden=false;
+  const calm=settings.calm || matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const frames=calm?{opacity:[0,1]}:{clipPath:['circle(0% at 50% 54%)','circle(80% at 50% 54%)']};
+  await crossfade.animate(frames,{duration:calm?120:460,easing:'ease-in-out'}).finished;
+  hud();scene.draw(game,true);
+  await crossfade.animate(frames,{direction:'reverse',delay:1250,duration:calm?120:480,easing:'ease-in-out'}).finished;
+  crossfade.hidden=true;
+  dialog(game.newUnlock?'New skin!':'Boss beaten!',`<img class="reward" src="${preview(i)}" alt=""><h2>${tr(skins[i][0])}</h2><p class="perk">${tr(perks[i])}</p>${game.newUnlock?`<p>${tr('Available when you start a new game.')}</p>`:''}${button('continue','Continue')}`,null);
   $('#continue').onclick=resume;
 }
 let nextCheer=Math.floor(Math.random()*cheers.length);
@@ -414,7 +423,7 @@ function gameEvent(type,text,base) {
   if(type==='hurt' || type==='miss') { note(260,.15); note(183,.2,.1); }
   else if(type==='eat') { const base=[392,494,587,659,784][game.p.snacks%5]; note(base,.13);note(base*1.5,.13,.066); }
   else { note(510,.12); note(type==='jump'?950:780,.19,.09); }
-  if(type==='star'||type==='boss'||type==='zone') save();
+  if(type==='star'||type==='boss') save();
   if(!text) return;
   $('#toast').classList.toggle('gain',type==='eat');
   $('#toast').textContent=tr(text);$('#toast').hidden=false;toastUntil=game.time+(type==='eat'?.88:1.44);
@@ -441,7 +450,7 @@ function stop() {
 function pause() {
   stop();save();
   const p=game.p;
-  const next=game.finished?tr('Dragon Champion!'):p.exit?tr('Break any gold wall!'):tr('Next: % at #',tr(skins[game.stage+1][0]),game.target);
+  const next=game.finished?tr('Dragon Champion!'):tr('Next: % at #',tr(skins[game.stage+1][0]),game.target);
   dialog('Taking a break?',`<div class="pauseBody"><div>${img(p.icon,'portrait')}<p><bdi>${clean(p.name)}</bdi> · ${tr('Level')} ${p.level}<br>${next}</p></div><div class="stack">${button('resume',icon('play')+tr('Resume'))}${button('wardrobe',tr('My skins')+' · '+mathText((p.unlocked+1)+'/11'),'secondary')}<div class="pair">${button('guide','How to play','quiet')}${button('options','Settings','quiet')}</div>${button('quit','Save & home','quiet')}</div></div>`,resume);
   $('#resume').onclick=resume;$('#quit').onclick=showHome;$('#wardrobe').onclick=()=>wardrobe(p,pause);$('#guide').onclick=()=>help(pause);$('#options').onclick=()=>options(pause);
 }
@@ -478,12 +487,11 @@ function announceQuestion(challenge,cheer) {
 }
 function hud() {
   const g=game,p=g.p;
-  setText($('#region'),tr(zones[region(g.x,g.y)]));setText($('.track strong'),p.level+' / '+g.target);
+  setText($('#region'),tr(zones[g.stage]));setText($('.track strong'),p.level+' / '+g.target);
   $('.track i').style.width=(p.level-g.stage*100)+'%';
-  const task=$('#mission');task.hidden=!g.boss&&!p.exit;
+  const task=$('#mission');task.hidden=!g.boss;
   play.classList.toggle('battle',!!g.boss);
-  if(p.exit) setText(task,tr('Break any gold wall!'));
-  else if(g.boss) {
+  if(g.boss) {
     const prompt=bossPrompt(g.challenge)+'  '+mathText(p.stars+'/3');
     if(task.textContent!==prompt || !scene.missionBottom) {
       task.textContent=prompt;
@@ -522,11 +530,12 @@ function loop(now) {
     if(!game.finished) game.p.run.seconds+=elapsed*.001;
     prev=now; let dt=Math.min(.09,elapsed*.001);
     while(dt>0 && playing) { const d=Math.min(dt,1/60);game.tick(d);dt-=d; }
+    if(!playing) return;
     scene.adapt(elapsed);
     scene.draw(game,settings.calm);
-    if(playing && now-lastHUD>80) {lastHUD=now;hud();}
+    if(now-lastHUD>80) {lastHUD=now;hud();}
     if(now-lastSave>3500) {lastSave=now;save();}
-    if(playing) music();
+    music();
   }
   if(playing) frame=requestAnimationFrame(loop);
 }
@@ -565,7 +574,7 @@ $('#addPlayer').onclick=()=>edit();
 $('#leaders').onclick=()=>showLeaderboard(dismiss);
 $('#android').hidden=location.protocol!=='https:' && location.protocol!=='http:';
 $('#help').onclick=()=>help(dismiss);$('#pause').innerHTML=icon('pause');$('#pause').onclick=pause;$('#progress').onclick=pause;
-window.gameBack=()=>{ if(back) back();else if(playing) pause();else if(!shade.hidden) return true;else return false;return true; };
+window.gameBack=()=>{ if(!crossfade.hidden) return true;if(back) back();else if(playing) pause();else if(!shade.hidden) return true;else return false;return true; };
 window.addEventListener('keydown',e=>{
   if(e.key==='Escape') { window.gameBack(); return; }
   if(!playing) return;

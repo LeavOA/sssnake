@@ -3,11 +3,11 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const code=['words','game','prey','foes'].map(name=>readFileSync(new URL(`../web/${name}.js`,import.meta.url),'utf8')).join('\n');
-const {Adventure,newPlayer,rims,distance,recordBite,recordTrail,hunt}=runInNewContext(`
+const {Adventure,newPlayer,distance,recordBite,recordTrail,hunt}=runInNewContext(`
   let seed=123;
   Math.random=()=> (seed=seed*16807%2147483647)/2147483647;
   ${code}
-  ;({Adventure,newPlayer,rims,distance,recordBite,recordTrail,hunt})
+  ;({Adventure,newPlayer,distance,recordBite,recordTrail,hunt})
 `);
 const dt=1/60;
 function place(g,id,x,y) {
@@ -19,7 +19,7 @@ function place(g,id,x,y) {
 }
 function arena(zone,id,x=0,y=5) {
   const p=newPlayer('Scout','frog');
-  p.wins=zone;p.level=zone*100+35;p.pos={x:0,y:40-rims[zone],angle:0};
+  p.wins=zone;p.level=zone*100+35;p.pos={x:0,y:-20,angle:0};
   const g=new Adventure(p,()=>{});
   g.food.length=g.tiles.length=g.items.length=0;
   g.time=4;g.hurt=0;

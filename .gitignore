@@ -7,3 +7,5 @@
 *.password
 local.properties
 /.bluetts/
+/screenshots/assets/
+/tools/node_modules/

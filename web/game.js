@@ -1,26 +1,19 @@
 'use strict';
 const depth=1/Math.sqrt(3), tau=Math.PI*2, chargeRadius=1.45;
 const screenAngle=(x,y)=>Math.atan2(y/depth,x)-Math.PI/4;
-const cellSize=20, streamRadius=4;
+const cellSize=20,arenaRadius=3*cellSize;
 const escapeTurns=[0,Math.PI/2,-Math.PI/2],pursuitTime=3.5,restTime=3;
-const rims=[3,7,12,17,23,29,36,43,51,59].map(n=>n*cellSize);
 function restoreLayout(profiles,oldSize=4) {
-  if(oldSize===cellSize) return;
-  const scale=cellSize/oldSize;
   for(const p of profiles) {
-    if(p.pos) {p.pos.x*=scale;p.pos.y*=scale;}
-    for(const h of p.holes||[]) {
-      h.wall*=scale;
-      h.center=Math.floor(h.center*scale/2)*2+1;
+    // Old outer bands used unrelated coordinates and reused the same cell keys.
+    if(p.wins && ('exit' in p || 'holes' in p)) {
+      delete p.pos;delete p.sightings;
+    } else if(p.pos && oldSize!==cellSize) {
+      p.pos.x*=cellSize/oldSize;p.pos.y*=cellSize/oldSize;
     }
+    delete p.exit;delete p.holes;
   }
 }
-function region(x,y) {
-  const d=Math.max(Math.abs(x),Math.abs(y));
-  let i=0; while(i<9 && d>=rims[i]) i++;
-  return i;
-}
-// A cell's contents depend on its address, never on the direction of entry.
 function noise(x,y,salt=0) {
   let k=Math.imul(x,374761393)^Math.imul(y,668265263)^Math.imul(salt+1,1442695041);
   k=Math.imul(k^(k>>>13),1274126177);
@@ -28,9 +21,6 @@ function noise(x,y,salt=0) {
 }
 function sizeAt(n,kind) {
   return [.5,.54,.62,.88][kind]*(.74+.36*(1-Math.exp(-n/26))+.64*Math.sqrt(n/1000));
-}
-function inGap(holes,wall,axis,along) {
-  return holes.some(h=>h.wall===wall && h.axis===axis && Math.abs(along-h.center)<3);
 }
 const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
 const distance = (a,b) => Math.hypot(a.x-b.x, a.y-b.y);
@@ -85,8 +75,7 @@ const habitats=zones.map((_,zone)=>{
 });
 const advantage=[[2,3],[3,5],[4,6],[6,9],[6,12]];
 function habitatContains(q,x,y) {
-  const d=Math.max(Math.abs(x),Math.abs(y));
-  return d<=rims[q.zone]-q.r && (!q.zone || d>=rims[q.zone-1]+q.r);
+  return Math.max(Math.abs(x),Math.abs(y))<=arenaRadius-q.r;
 }
 // The race lane always supplies its own Bolt; don't roll one away from a pad.
 function inhabitant(zone,roll,pick) {
@@ -97,6 +86,19 @@ function inhabitant(zone,roll,pick) {
   return h.wild[Math.floor(pick*h.wild.length)];
 }
 const powers = ['+5','×2','×3','Shield','Speed','Magnet'];
+// The same index selects the silhouette and its drops, independent of the zone.
+const bonusCreatures=[
+  {name:'Bunny',treats:['carrot','bell pepper']},
+  {name:'Squirrel',treats:['acorn','peanut']},
+  {name:'Bird',treats:['sunflower seed','pumpkin seed']},
+  {name:'Mole',treats:['lettuce','cabbage','broccoli']},
+  {name:'Monkey',treats:['banana','mango','coconut']},
+  {name:'Berry Bear',treats:['strawberry','blueberry','blackberry']},
+  {name:'Ice Cream Truck',treats:['ice cream','popsicle']},
+  {name:'Israeli Snack Truck',treats:['Bamba','Bisli','Apropo']},
+  {name:'Dragon',treats:['dragon fruit','jellybean']},
+  {name:'Unicorn',treats:['rainbow','candy']}
+];
 const duration={Shield:5,Speed:4,Magnet:5};
 const opening={
   '-2,-1':'clear','-3,-1':'clear','-3,-2':'clear','-2,-2':'clear',
@@ -110,7 +112,7 @@ function runStats(partial=false) {
   return {seconds:0,counts:{},correct:0,misses:0,rescued:0,date:0,partial};
 }
 function newPlayer(name, icon) {
-  return {name,icon,id:Date.now(),run:runStats(),level:1,best:1,wins:0,unlocked:0,skin:0,snacks:0,rescued:0,exit:false,stars:0,multi:1,started:false};
+  return {name,icon,id:Date.now(),run:runStats(),level:1,best:1,wins:0,unlocked:0,skin:0,snacks:0,rescued:0,stars:0,multi:1,started:false};
 }
 function finishRun(p,board) {
   const run=p.run;
@@ -151,66 +153,54 @@ class Adventure {
     this.dashTime=this.dashWait=this.air=this.jumpWait=this.height=this.hurt=this.flash=0;
     this.held=false;this.tailGrace=0;
     this.gape=0;this.lastBite=-Infinity;
-    this.stage=Math.min(9,player.wins-(player.exit?1:0));
-    this.holes=player.holes||(player.holes=[]);
-    // Keep a spotted animal's threshold even after scrolling away or resuming.
+    // A spotted animal keeps its threshold after resuming.
     if(!player.sightings) player.sightings={};
     const start=player.pos;
     this.x=start?start.x:this.stage?0:-cellSize/2-3;
-    this.y=start?start.y:this.stage?6-this.limit:-cellSize/2;
+    this.y=start?start.y:this.stage?0:-cellSize/2;
     this.aim=this.angle=start?start.angle:0;
     initHunts(this);
-    this.body=[];this.food=[];this.tiles=[];this.items=[];this.boss=null;
+    this.body=[];this.food=[];this.tiles=[];this.items=[];this.boss=this.bonus=null;
     this.cells=new Map();this.populateBody(true);
-    this.stream();
-    if(player.level===this.target && !player.exit && !this.finished) this.startBoss();
+    if(player.level===this.target && !this.finished) this.startBoss();
+    else this.populateArena();
   }
   get factor() { return Math.sqrt((this.level-1)/999); }
   get radius() { return .53+.48*this.factor; }
   get pace() { return 3.7+this.factor*1.7; }
   get speed() { return this.pace*(this.dashTime>0?3.6:this.effects.Speed?1.75:this.effects.Slow?.55:1); }
-  get limit() { return rims[this.stage]; }
+  get limit() { return arenaRadius; }
+  get stage() { return Math.min(this.p.wins,zones.length-1); }
   get target() { return (this.stage+1)*100; }
   get magnetRange() { return this.p.wins>=3?4.3:3.3; }
   get finished() { return this.p.wins===10; }
   inView(x,y) { return !this.view || this.view.visible(x,y,-.45); }
-  biteValue(q) { return q.zone<this.stage?1:q.value; }
   checkpoint() {
     this.p.pos={x:this.x,y:this.y,angle:this.angle};
   }
-  // Only simulate the neighbourhood around the camera. The next band is
-  // already populated across the wall; crossing never resets this window.
-  stream() {
-    const cx=Math.floor(this.x/cellSize),cy=Math.floor(this.y/cellSize);
-    if(cx===this.cx && cy===this.cy) return;
-    this.cx=cx;this.cy=cy;
-    for(const [key,q] of this.cells) {
-      if(Math.abs(q.i-cx)<=streamRadius && Math.abs(q.j-cy)<=streamRadius) continue;
-      this.cells.delete(key);
-      if(q.list && !q.eaten) q.list.splice(q.list.indexOf(q),1);
-    }
-    for(let i=cx-streamRadius;i<=cx+streamRadius;i++) for(let j=cy-streamRadius;j<=cy+streamRadius;j++) {
+  populateArena() {
+    const zone=this.stage,half=arenaRadius/cellSize,span=half*2,seed=zone*37;
+    // Guarantee a home for each guide entry, even in the smallest habitat.
+    // A stride coprime to the 36 cells spreads them across the arena.
+    const h=habitats[zone],featured=zone && [...h.wild,...h.foes,'Arrows','Spikes','Grove','Mud','Spring',...fruits,...powers];
+    for(let i=-half;i<half;i++) for(let j=-half;j<half;j++) {
       const key=i+','+j;
-      if(this.cells.has(key)) continue;
-      const q={i,j,key,x:(i+.5)*cellSize,y:(j+.5)*cellSize,phase:noise(i,j,2)*5,cool:0};
-      this.cells.set(key,q);
-      const zone=region(q.x,q.y), roll=noise(i,j), variety=noise(i,j,1);
-      q.zone=zone;
-      let type=opening[key];
+      const q={i,j,zone,key,x:(i+.5)*cellSize,y:(j+.5)*cellSize,phase:noise(i,j,seed+2)*5,cool:0};
+      const roll=noise(i,j,seed),variety=noise(i,j,seed+1);
+      const slot=(((i+half)*span+j+half)*13+zone*7)%(span*span);
+      let type=zone?featured[slot]:opening[key];
       if(!type) {
-        if(roll<.34) type=inhabitant(zone,variety,noise(i,j,3));
+        if(roll<.34) type=inhabitant(zone,variety,noise(i,j,seed+3));
         else if(roll<.405) type=powers[Math.floor(variety*powers.length)];
         else if(roll<.48+zone*.005) type=variety<.46?'Spikes':variety<.79?'Arrows':variety<.89?'Spring':'Mud';
         else if(roll<.65) type='Grove';
         else continue;
       }
       if(type==='clear') continue;
-      this.place(q,type,variety);
-      // Two encounters per occupied cell. The second stays inside its source
-      // zone and streams out with the first, even if it has moved.
-      const extra={i,j,zone,key:key+':pair',pair:true,x:q.x+6,y:q.y+6,phase:noise(i,j,21)*5,cool:0};
+      this.cells.set(key,q);this.place(q,type,variety);
+      const extra={i,j,zone,key:key+':pair',pair:true,x:q.x+6,y:q.y+6,phase:noise(i,j,seed+21)*5,cool:0};
       this.cells.set(extra.key,extra);
-      const pick=noise(i,j,22),variant=noise(i,j,23);
+      const pick=noise(i,j,seed+22),variant=noise(i,j,seed+23);
       let second;
       if(type==='Spikes') {
         second='Treasure';extra.x=q.x;extra.y=q.y;extra.pad=q;
@@ -220,7 +210,7 @@ class Adventure {
         extra.x=q.x+4.4*Math.cos(q.a);extra.y=q.y+4.4*Math.sin(q.a);
         second='Bolt';extra.pad=q;
       } else if(type==='+5' && rankOf('Runner',zone)) second='Runner';
-      else if(pick<.71) second=inhabitant(zone,noise(i,j,24),variant);
+      else if(pick<.71) second=inhabitant(zone,noise(i,j,seed+24),variant);
       else if(pick<.86) second=powers[Math.floor(variant*powers.length)];
       else second=variant<.35?'Spring':variant<.65?'Mud':'Grove';
       this.place(extra,second,variant);
@@ -285,7 +275,8 @@ class Adventure {
       const prev=body[body.length-1]||this;
       if(!initial) { body.push({x:prev.x,y:prev.y}); return; }
       const a=this.angle+Math.max(0,body.length-4)*.132;
-      body.push({x:prev.x-Math.cos(a)*this.radius*.87,y:prev.y-Math.sin(a)*this.radius*.87});
+      const r=this.radius,edge=this.limit-r-.22;
+      body.push({x:clamp(prev.x-Math.cos(a)*r*.87,-edge,edge),y:clamp(prev.y-Math.sin(a)*r*.87,-edge,edge)});
     }
   }
   burst(q,color,n=9) {
@@ -337,7 +328,7 @@ class Adventure {
     this.consume(q);
     delete p.sightings[q.key];
     recordBite(this,q.x,q.y);
-    const value=this.biteValue(q),m=p.multi;
+    const value=q.value,m=p.multi;
     p.multi=1;
     this.grow(value*m);
     if(m>1) this.event('product',m,value);
@@ -357,7 +348,7 @@ class Adventure {
     }
   }
   damage(cut,why) {
-    if(this.hurt>0 || this.effects.Shield || this.dashTime>0 || this.height>.12 || this.p.exit) return;
+    if(this.hurt>0 || this.effects.Shield || this.dashTime>0 || this.height>.12) return;
     this.hurt=1.45; const p=this.p;
     this.endHunt();
     this.peaceUntil=this.time+3;
@@ -382,7 +373,8 @@ class Adventure {
   }
   startBoss() {
     this.endHunt();
-    this.coins.length=0;this.effects={};this.p.multi=1;
+    this.cells.clear();this.food.length=this.tiles.length=this.items.length=this.coins.length=0;
+    this.bonus=null;this.effects={};this.p.multi=1;
     this.boss={x:this.x+(this.x>0?-5:5),y:this.y+(this.y>0?-5:5),a:0,t:1,mode:'rest'};
     this.round();
   }
@@ -421,8 +413,12 @@ class Adventure {
       p.run.correct++;
       p.stars++; this.burst(q,'#fff245',25); this.burst(b,'#ffca2c',18);
       if(p.stars<3) { this.round(); this.event('star'); return; }
-      p.stars=0; p.wins++; this.boss=null; p.exit=!this.finished; this.hurt=2;
-      p.sightings={};
+      p.stars=0;p.wins++;this.boss=this.challenge=this.answers=null;
+      p.sightings={};p.bonusSpawned=this.finished;
+      this.hurt=2;this.peaceUntil=this.time+3;
+      this.meal=this.previousMeal=this.product=null;
+      this.dashTime=this.air=this.height=0;this.held=false;
+      this.populateArena();
       this.newUnlock=p.wins>p.unlocked;
       p.unlocked=Math.max(p.unlocked,p.wins);
       this.checkpoint();
@@ -449,8 +445,59 @@ class Adventure {
     const x=q.x+Math.cos(q.a)*dt*.6,y=q.y+Math.sin(q.a)*dt*.6;
     if(habitatContains(q,x,y)) {q.x=x;q.y=y;}
   }
+  updateBonus(dt) {
+    const stage=this.stage,threshold=stage*100+50;
+    if(!this.p.bonusSpawned && this.p.level>=threshold && !this.finished && !this.boss) {
+      this.p.bonusSpawned=true;
+      const pick=noise(Math.floor(this.p.id)%997,stage,331),index=Math.floor(pick*bonusCreatures.length);
+      const creature=bonusCreatures[index];
+      const distance=13+noise(stage,Math.floor(this.p.id)%991,347)*4;
+      const q={x:this.x,y:this.y,
+        homeX:this.x,homeY:this.y,zone:stage,art:'Bonus',kind:1,type:creature.name,
+        bonus:true,bonusName:creature.name,creature:index,treats:creature.treats,n:this.p.level,
+        r:sizeAt(this.p.level,1),phase:pick*tau,age:0,dropTime:0,drops:0,
+        mode:'arrive',scouted:true,hidden:false,unreachable:false,z:0};
+      q.a=preyLane(q,noise(stage,Math.floor(this.p.id)%991,339)*tau,distance);
+      q.x+=Math.cos(q.a)*distance;q.y+=Math.sin(q.a)*distance;
+      q.list=this.food;this.food.push(q);this.bonus=q;
+    }
+    const q=this.bonus;
+    if(!q) return;
+    q.age+=dt;q.dropTime+=dt;
+    const dx=this.x-q.x,dy=this.y-q.y,d=Math.hypot(dx,dy);
+    const toward=Math.atan2(dy,dx);
+    const rank=this.stage/9,erratic=rank*1.05;
+    const wobble=Math.sin(q.age*(1.1+rank*3)+q.phase)*erratic+
+      Math.sin(q.age*(.43+rank*2)+q.phase*1.7)*erratic*.65;
+    if(q.mode==='arrive' && d<5.4) {q.mode='escape';q.dropTime=0;}
+    if(q.mode==='escape' && d>20) q.mode='depart';
+    if(q.mode==='depart') {
+      q.a=Math.atan2(-dy,-dx)+wobble;
+      const fly=this.stage>=8,burrow=this.stage>=3&&this.stage<7;
+      q.x+=Math.cos(q.a)*this.pace*dt;q.y+=Math.sin(q.a)*this.pace*dt;
+      q.z=fly?1.5+.45*Math.sin(q.age*5):burrow?-.25:0;
+      if(d>25 || q.age>48 || !habitatContains(q,q.x,q.y)) {this.food.splice(this.food.indexOf(q),1);this.bonus=null;return;}
+    } else {
+      q.a=q.mode==='arrive'?toward+wobble*.28:toward+Math.PI+wobble;
+      const fly=this.stage>=8,burrow=this.stage>=3&&this.stage<7;
+      q.z=fly?1.05+.28*Math.sin(q.age*5):burrow&&q.mode==='arrive'?.25*Math.sin(q.age*4):0;
+      const speed=this.pace*(q.mode==='arrive'?1.05:1.22)*(1+rank*.38);
+      preyWalk(q,q.a,speed*dt);
+      if(q.mode==='escape' && q.dropTime>=3 && q.drops<10) {
+        q.dropTime%=3;q.drops++;
+        const type=q.treats[Math.floor(noise(q.drops,this.stage,Math.floor(this.p.id)%997)*q.treats.length)];
+        const art=type==='carrot'?'carrot':type==='rainbow'?'rainbow':type==='Apropo'?'apropo':type==='Bisli'?'bisli':type==='Bamba'?'bamba':'bonusSnack';
+        const food={x:q.x,y:q.y,homeX:q.x,homeY:q.y,zone:this.stage,art,type,
+          kind:0,n:this.p.level,r:sizeAt(this.p.level,0),value:5,a:0,phase:q.phase,
+          scouted:true,bonusFood:true,hidden:false,unreachable:false};
+        food.list=this.food;this.food.push(food);
+      }
+      if(q.drops>=10) q.mode='depart';
+    }
+  }
   field(dt,speed=this.speed) {
     const p=this.p,r=this.radius;
+    this.updateBonus(dt);
     if(Math.floor(this.time*2)!==this.respawnTick) {
       this.respawnTick=Math.floor(this.time*2);
       for(const q of this.cells.values()) if(q.eaten && q.ready<this.time && Math.hypot(q.homeX-this.x,q.homeY-this.y)>9) {
@@ -485,9 +532,14 @@ class Adventure {
     }
     for(let i=this.food.length-1;i>=0;i--) {
       const q=this.food[i];
-      if(q.zone>this.stage) continue;
       const dx=q.x-this.x,dy=q.y-this.y,d2=dx*dx+dy*dy;
-      if(!q.scouted && q.zone===this.stage && (d2<225 || this.view && this.view.visible(q.x,q.y,3.5))) {
+      if(q.bonus) {
+        if(d2<(r*.78+q.r*.72)**2) {
+          this.food.splice(i,1);this.bonus=null;
+        }
+        continue;
+      }
+      if(!q.scouted && (d2<225 || this.view && this.view.visible(q.x,q.y,3.5))) {
         this.number(q);
         q.scouted=true;q.stronger=q.n>p.level;
         if(q.kind && q.key) p.sightings[q.key]=q.n;
@@ -536,27 +588,7 @@ class Adventure {
     }
   }
   walls() {
-    const limit=this.limit;
-    // Each two-unit wall section can be the middle of a six-unit breach.
-    // Old breaches persist, and returning through another section opens it too.
-    for(let i=0;i<Math.min(this.p.wins,9);i++) {
-      const rim=rims[i];
-      if(Math.abs(Math.max(Math.abs(this.x),Math.abs(this.y))-rim)>this.radius+.34) continue;
-      for(const axis of ['x','y']) {
-        const wall=Math.sign(this[axis])*rim,along=axis==='x'?this.y:this.x;
-        if(Math.abs(this[axis]-wall)>this.radius+.34 || inGap(this.holes,wall,axis,along)) continue;
-        const center=clamp(Math.floor(along/2)*2+1,1-rim,rim-1);
-        this.holes.push({wall,axis,center});
-        const origin=axis==='x'?{x:wall,y:center}:{y:wall,x:center};
-        this.burst(origin,'#ffcf58',28);this.event('break','Smash!');
-      }
-    }
-    if(this.p.exit && Math.max(Math.abs(this.x),Math.abs(this.y))>=limit) {
-      this.stage++;this.p.exit=false;this.hurt=1.6;this.checkpoint();
-      this.event('zone',zones[this.stage]);return;
-    }
-    if(this.p.exit) return;
-    const edge=limit-this.radius-.22;
+    const edge=this.limit-this.radius-.22;
     if(Math.abs(this.x)<=edge && Math.abs(this.y)<=edge) return;
     let u=Math.cos(this.angle),v=Math.sin(this.angle);
     if(Math.abs(this.x)>edge) {u=-Math.sign(this.x)*.28;v=Math.sign(v||1);}
@@ -583,7 +615,7 @@ class Adventure {
     this.angle+=steering;
     const speed=this.speed,step=dt*speed;
     this.x+=Math.cos(this.angle)*step; this.y+=Math.sin(this.angle)*step;
-    this.walls();this.stream();
+    this.walls();
     this.level+=(this.p.level-this.level)*Math.min(1,dt*4);
     if(Math.abs(this.p.level-this.level)<.01) this.level=this.p.level;
     if(this.hurt<.6) this.populateBody();
@@ -596,7 +628,7 @@ class Adventure {
     }
     this.gape=0;
     if(this.boss) this.fight(dt);
-    else if(!this.p.exit) {
+    else {
       recordTrail(this,dt,steering);
       this.field(dt,speed);
     }

@@ -21,11 +21,23 @@ class PaintedSolids {
       const ax=(u-v)*p*isoX*s*b[i+3],ay=((u+v)*p-2*q)*isoY*s*b[i+3];
       const bx=(-v-u)*isoX*s*b[i+4],by=(u-v)*isoY*s*b[i+4];
       const cx=(v-u)*q*isoX*s*b[i+5],cy=(-(u+v)*q-2*p)*isoY*s*b[i+5];
+      if(name==='poster') {
+        if(u+v>0) {
+          c.save();c.transform(-bx,-by,ax,ay,x,y);
+          c.drawImage(m.posterImage,-1,-1,2,2);c.restore();
+        }
+        continue;
+      }
       const red=Math.round(255*b[i+10]),green=Math.round(255*b[i+11]),blue=Math.round(255*b[i+12]);
       const key=(red<<16)|(green<<8)|blue;
       let colors=this.palette.get(key);
       if(!colors) {
         colors=[.63,.83,1,1.18].map(k=>`rgb(${red*k|0},${green*k|0},${blue*k|0})`);this.palette.set(key,colors);
+      }
+      const mesh=m.groups[name].mesh;
+      if(mesh) {
+        this.surface(mesh,x,y,ax,ay,bx,by,cx,cy,b,i,colors);
+        continue;
       }
       if(name==='shield') {
         c.beginPath();
@@ -69,6 +81,36 @@ class PaintedSolids {
         c.fillStyle=colors[2];c.beginPath();c.ellipse(x+sign*cx,y+sign*cy,a,h,angle,0,tau);c.fill();
       }
     }
+  }
+  // Project the same swept surfaces as WebGL. Cull back faces and paint
+  // the visible facets far-to-near so the inside of a curl stays hollow.
+  surface({vertices,indices},x,y,ax,ay,bx,by,cx,cy,b,i,colors) {
+    const c=this.c,u=b[i+6],v=b[i+7],p=b[i+8],q=b[i+9];
+    const dx=((u+v)*p+q)*b[i+3],dy=(u-v)*b[i+4],dz=(p-(u+v)*q)*b[i+5];
+    const lx=(-.49*u+.32*v)*p+.81*q,ly=.49*v+.32*u,lz=(.49*u-.32*v)*q+.81*p;
+    if(!this.points || this.points.length<vertices.length) this.points=new Float32Array(vertices.length);
+    const a=this.points,faces=this.faces||(this.faces=[]),pool=this.facePool||(this.facePool=[]);
+    for(let j=0;j<vertices.length;j+=6) {
+      const X=vertices[j],Y=vertices[j+1],Z=vertices[j+2];
+      a[j]=x+ax*X+bx*Y+cx*Z;a[j+1]=y+ay*X+by*Y+cy*Z;a[j+2]=dx*X+dy*Y+dz*Z;
+      const nx=vertices[j+3]/b[i+3],ny=vertices[j+4]/b[i+4],nz=vertices[j+5]/b[i+5];
+      a[j+3]=(lx*nx+ly*ny+lz*nz)/(Math.hypot(nx,ny,nz)||1);
+    }
+    let n=0;
+    for(let j=0;j<indices.length;j+=3) {
+      const l=indices[j]*6,r=indices[j+1]*6,t=indices[j+2]*6;
+      if((a[r]-a[l])*(a[t+1]-a[l+1])<=(a[t]-a[l])*(a[r+1]-a[l+1])) continue;
+      const face=pool[n]||(pool[n]={});faces[n++]=face;
+      face.l=l;face.r=r;face.t=t;face.depth=a[l+2]+a[r+2]+a[t+2];
+    }
+    faces.length=n;faces.sort((a,b)=>a.depth-b.depth);
+    c.save();c.lineWidth=.7;c.lineJoin='round';
+    for(const {l,r,t} of faces) {
+      c.beginPath();c.moveTo(a[l],a[l+1]);c.lineTo(a[r],a[r+1]);c.lineTo(a[t],a[t+1]);c.closePath();
+      const light=a[l+3]+a[r+3]+a[t+3];
+      c.fillStyle=c.strokeStyle=colors[light<-.6?0:light<.6?1:light<2?2:3];c.fill();c.stroke();
+    }
+    c.restore();
   }
   face(x,y,ax,ay,bx,by,color) {
     const c=this.c;c.beginPath();c.moveTo(x-ax-bx,y-ay-by);c.lineTo(x-ax+bx,y-ay+by);
